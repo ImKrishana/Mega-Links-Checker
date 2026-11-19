@@ -247,7 +247,7 @@ async def start_cmd(client, message):
 
         await send_message(
             message,
-            WELCOME + FOOTER,
+            WELCOME,
             buttons.build_menu(1),
             disable_web_page_preview=False,
             link_preview_options=LinkPreviewOptions(
