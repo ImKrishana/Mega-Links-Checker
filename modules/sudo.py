@@ -332,9 +332,6 @@ async def remove_blacklist(_, message):
 
 
 async def black_listed(_, message):
-    # Registered in group=-1. Not wrapped in new_task: stop_propagation()
-    # must be raised inside the handler itself to block later groups.
-    # Only commands get a reply; everything else is ignored silently.
     if (message.text or "").startswith("/"):
         await send_message(
             message, "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"

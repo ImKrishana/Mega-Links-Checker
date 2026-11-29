@@ -406,7 +406,6 @@ def new_task(func):
                 LOGGER.error(f"Task {func.__name__} failed: {e}", exc_info=True)
 
         task = bot_loop.create_task(runner())
-        # keep a strong reference so the task is not garbage collected
         _background_tasks.add(task)
         task.add_done_callback(_background_tasks.discard)
         return task
