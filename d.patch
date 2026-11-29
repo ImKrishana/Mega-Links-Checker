@@ -1,0 +1,313 @@
+diff --git a/core/__main__.py b/core/__main__.py
+index 9f50754..f2d1e57 100644
+--- a/core/__main__.py
++++ b/core/__main__.py
+@@ -1,4 +1,5 @@
+ import os
++from asyncio import to_thread
+ from signal import SIGINT, SIGTERM
+ 
+ from pyrogram.types import BotCommand
+@@ -12,10 +13,14 @@ from modules.cmds import close_session
+ from web import start_web
+ 
+ 
++def _read_restart_msg():
++    with open(".restartmsg") as f:
++        return tuple(map(int, f))
++
++
+ async def restart():
+     if os.path.exists(".restartmsg"):
+-        with open(".restartmsg") as f:
+-            chat_id, msg_id = map(int, f)
++        chat_id, msg_id = await to_thread(_read_restart_msg)
+ 
+         try:
+             await Zake.edit_message_text(
+@@ -23,7 +28,7 @@ async def restart():
+                 message_id=msg_id,
+                 text="<b><i>Restarted !</i></b>"
+             )
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.error(f"Restarting ERROR - {e}")
+ 
+         try:
+@@ -44,7 +49,7 @@ async def shutdown():
+ 
+         try:
+             await step()
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.error(f"Error while closing {name}: {e}")
+ 
+ 
+@@ -71,7 +76,7 @@ try:
+ except KeyboardInterrupt:
+     LOGGER.info("Interrupted by user")
+ 
+-except Exception as e:
++except Exception as e:  # noqa: BLE001
+     LOGGER.error(e, exc_info=True)
+ 
+ finally:
+diff --git a/core/config_manager.py b/core/config_manager.py
+index 4f3fc14..58abe11 100644
+--- a/core/config_manager.py
++++ b/core/config_manager.py
+@@ -1,6 +1,7 @@
+ import os
+ from ast import literal_eval
+ from importlib import import_module
++from typing import ClassVar
+ 
+ 
+ def _int_if_possible(item):
+@@ -20,7 +21,7 @@ class Config:
+     PORT = 8080
+     OWNER_ID = 0
+     DATABASE_URL = ""
+-    LOG_CHANNEL = []
++    LOG_CHANNEL: ClassVar[list] = []
+ 
+     @classmethod
+     def get(cls, key):
+diff --git a/core/startup.py b/core/startup.py
+index 6814aaa..4ceb5e1 100644
+--- a/core/startup.py
++++ b/core/startup.py
+@@ -27,7 +27,7 @@ async def load_user_data():
+ 
+         LOGGER.info(f"Users Data imported from MongoDB: {count}")
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             f"Error loading users data from MongoDB: {e}",
+             exc_info=True
+diff --git a/helpers/xtra.py b/helpers/xtra.py
+index bc8baa1..cf0e625 100644
+--- a/helpers/xtra.py
++++ b/helpers/xtra.py
+@@ -265,7 +265,7 @@ async def send_message(
+                 )
+                 return
+ 
+-            except Exception:
++            except Exception:  # noqa: BLE001
+                 LOGGER.error(
+                     "Error while sending photo",
+                     exc_info=True
+@@ -356,7 +356,7 @@ async def send_message(
+     except ConnectionError:
+         return
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             str(e),
+             exc_info=True
+@@ -435,7 +435,7 @@ async def edit_message(
+     except OSError:
+         return
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             str(e),
+             exc_info=True
+@@ -465,7 +465,7 @@ async def edit_reply_markup(message, buttons):
+     except OSError:
+         return
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             str(e),
+             exc_info=True
+@@ -514,7 +514,7 @@ async def send_file(
+     except ConnectionError:
+         return
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             str(e),
+             exc_info=True
+@@ -533,7 +533,7 @@ def new_task(func):
+         async def runner():
+             try:
+                 return await func(*args, **kwargs)
+-            except Exception as e:
++            except Exception as e:  # noqa: BLE001
+                 LOGGER.error(
+                     f"Task {func.__name__} failed: {e}",
+                     exc_info=True
+diff --git a/modules/cmds.py b/modules/cmds.py
+index cee6f24..7bda391 100644
+--- a/modules/cmds.py
++++ b/modules/cmds.py
+@@ -58,6 +58,11 @@ MAX_NAME_LEN = 200
+ SESSION = None
+ 
+ 
++def _write_restart_msg(chat_id, msg_id):
++    with open(".restartmsg", "w") as f:
++        f.write(f"{chat_id}\n{msg_id}\n")
++
++
+ def get_sender(message):
+     return message.from_user or message.sender_chat
+ 
+@@ -153,7 +158,7 @@ async def send_log(client, sender, links, results):
+ 
+         LOGGER.info("MEGA log sent")
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(
+             f"MEGA log error - {e}",
+             exc_info=True
+@@ -211,7 +216,7 @@ async def auto_check_mega(client, message):
+             LOGGER.info(f"MEGA check successful - {link}")
+             return link, parse_mega_json(data, link)
+ 
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.error(
+                 f"MEGA check error - {link} | {e}",
+                 exc_info=True
+@@ -306,7 +311,7 @@ async def start_cmd(client, message):
+         ):
+             await database.set_pm_users(message.from_user.id)
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(e, exc_info=True)
+ 
+ 
+@@ -321,8 +326,7 @@ async def restart(_, message):
+         # pull latest upstream code before re-exec (blocking git, so run in a thread)
+         await asyncio.to_thread(update_repo)
+ 
+-        with open(".restartmsg", "w") as f:
+-            f.write(f"{msg.chat.id}\n{msg.id}\n")
++        await asyncio.to_thread(_write_restart_msg, msg.chat.id, msg.id)
+ 
+         os.execl(
+             sys.executable,
+@@ -332,7 +336,7 @@ async def restart(_, message):
+             "core",
+         )
+ 
+-    except Exception as e:
++    except Exception as e:  # noqa: BLE001
+         LOGGER.error(e, exc_info=True)
+ 
+ 
+diff --git a/modules/sudo.py b/modules/sudo.py
+index a442509..34c0e99 100644
+--- a/modules/sudo.py
++++ b/modules/sudo.py
+@@ -1,4 +1,4 @@
+-from asyncio import sleep
++from asyncio import sleep, to_thread
+ from html import escape
+ from secrets import token_hex
+ from time import time
+@@ -43,6 +43,11 @@ async def _bc_send(rply, uid, forwarded, quietly):
+     return await rply.copy(uid, disable_notification=quietly)
+ 
+ 
++def _read_log():
++    with open("log.txt", "r") as f:
++        return f.read()
++
++
+ def get_readable_time(seconds: int):
+     periods = [("d", 86400), ("h", 3600), ("m", 60), ("s", 1)]
+     result = ""
+@@ -323,7 +328,7 @@ async def remove_blacklist(_, message):
+         )
+ 
+     bl_value = user_data.get(id_, {}).get("BLACKLIST")
+-    is_bl, remaining = _get_blacklist_info(bl_value)
++    is_bl, _remaining = _get_blacklist_info(bl_value)
+ 
+     if not is_bl:
+         return await send_message(
+@@ -413,8 +418,7 @@ async def log_cb(_, query):
+         await query.answer("Fᴇᴛᴄʜɪɴɢ Lᴏɢ...")
+ 
+         try:
+-            with open("log.txt", "r") as f:
+-                content = f.read()
++            content = await to_thread(_read_log)
+ 
+             def parse(line):
+                 parts = line.split("] [", 1)
+@@ -460,7 +464,7 @@ async def log_cb(_, query):
+                 None
+             )
+ 
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.error(
+                 f"TG Log Display : {e}",
+                 exc_info=True
+@@ -485,7 +489,7 @@ async def delete_broadcast(bc_id, message):
+                 await sleep(e.value * 1.1)
+                 await Zake.delete_messages(uid, msg_id)
+             success += 1
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.warning(f"Error deleting message for user {uid}: {e}")
+             failed += 1
+         total += 1
+@@ -535,7 +539,7 @@ async def edit_broadcast(bc_id, message, rply):
+                     reply_markup=rply.reply_markup,
+                 )
+             success += 1
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.warning(f"Error editing message for user {uid}: {e}")
+             failed += 1
+         total += 1
+@@ -633,7 +637,7 @@ async def broadcast(_, message):
+         except InputUserDeactivated:
+             await database.rm_pm_user(uid)
+             d += 1
+-        except Exception as e:
++        except Exception as e:  # noqa: BLE001
+             LOGGER.warning(f"Error broadcasting message to user {uid}: {e}")
+             u += 1
+         if bc_msg:
+diff --git a/updater.py b/updater.py
+index bafcdab..f0f3b2f 100644
+--- a/updater.py
++++ b/updater.py
+@@ -23,7 +23,13 @@ AUTO_UPDATE = environ.get("AUTO_UPDATE", "true").strip().lower() not in (
+ 
+ 
+ def _git(*args):
+-    return run(["git", *args], capture_output=True, text=True, timeout=300)
++    return run(
++        ["git", *args],
++        check=False,
++        capture_output=True,
++        text=True,
++        timeout=300,
++    )
+ 
+ 
+ def _clean(text):
+@@ -64,7 +70,7 @@ def update_repo():
+     except FileNotFoundError:
+         LOGGER.error("git is not installed. Skipping update.")
+         return False
+-    except Exception as exc:
++    except Exception as exc:  # noqa: BLE001
+         LOGGER.error("Update failed: %s", _clean(str(exc)))
+         return False
+ 
