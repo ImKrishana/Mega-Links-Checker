@@ -1,0 +1,105 @@
+diff --git a/Dockerfile b/Dockerfile
+index 0e0e714..0f1e3b0 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -7,8 +7,6 @@ WORKDIR /app
+ 
+ COPY requirements.txt .
+ 
+-# git is used by updater.py; gcc is only needed to build tgcrypto/uvloop
+-# when no wheel is available (removed again after pip install)
+ RUN apt-get update \
+     && apt-get install -y --no-install-recommends git gcc libc6-dev \
+     && pip install --no-cache-dir -r requirements.txt \
+diff --git a/core/config_manager.py b/core/config_manager.py
+index 58abe11..83be7fa 100644
+--- a/core/config_manager.py
++++ b/core/config_manager.py
+@@ -125,7 +125,6 @@ class Config:
+                     ]
+ 
+             if items is not None:
+-                # chat IDs like "-100123" must be ints, not usernames
+                 return [_int_if_possible(item) for item in items]
+ 
+         if isinstance(current, dict):
+diff --git a/core/handlers.py b/core/handlers.py
+index 55489f7..13a2715 100644
+--- a/core/handlers.py
++++ b/core/handlers.py
+@@ -7,8 +7,6 @@ from helpers.filters import CustomFilters
+ 
+ 
+ async def add_handlers():
+-    # group=-1 runs before the default group (0); the handler calls
+-    # stop_propagation() so blacklisted users reach nothing else.
+     Zake.add_handler(
+         MessageHandler(
+             black_listed,
+@@ -82,7 +80,7 @@ async def add_handlers():
+             filters.regex(r"^log ")
+         )
+     )
+-    
++
+     Zake.add_handler(
+     MessageHandler(
+         broadcast,
+diff --git a/core/startup.py b/core/startup.py
+index 4ceb5e1..772d4a4 100644
+--- a/core/startup.py
++++ b/core/startup.py
+@@ -31,4 +31,4 @@ async def load_user_data():
+         LOGGER.error(
+             f"Error loading users data from MongoDB: {e}",
+             exc_info=True
+-        )
+\ No newline at end of file
++        )
+diff --git a/helpers/xtra.py b/helpers/xtra.py
+index cf0e625..68b81eb 100644
+--- a/helpers/xtra.py
++++ b/helpers/xtra.py
+@@ -540,7 +540,6 @@ def new_task(func):
+                 )
+ 
+         task = bot_loop.create_task(runner())
+-        # keep a strong reference so the task is not garbage collected
+         _background_tasks.add(task)
+         task.add_done_callback(_background_tasks.discard)
+         return task
+diff --git a/modules/cmds.py b/modules/cmds.py
+index 7bda391..b960379 100644
+--- a/modules/cmds.py
++++ b/modules/cmds.py
+@@ -227,7 +227,6 @@ async def auto_check_mega(client, message):
+         *(check(link) for link in links)
+     )
+ 
+-    # list of (link, formatted_text) tuples
+     results = [item for item in checked if item]
+ 
+     LOGGER.info(
+@@ -323,7 +322,6 @@ async def restart(_, message):
+             "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>"
+         )
+ 
+-        # pull latest upstream code before re-exec (blocking git, so run in a thread)
+         await asyncio.to_thread(update_repo)
+ 
+         await asyncio.to_thread(_write_restart_msg, msg.chat.id, msg.id)
+diff --git a/modules/sudo.py b/modules/sudo.py
+index 34c0e99..40436c5 100644
+--- a/modules/sudo.py
++++ b/modules/sudo.py
+@@ -356,9 +356,6 @@ async def remove_blacklist(_, message):
+ 
+ 
+ async def black_listed(_, message):
+-    # Registered in group=-1. Not wrapped in new_task: stop_propagation()
+-    # must be raised inside the handler itself to block later groups.
+-    # Only commands get a reply; everything else is ignored silently.
+     if (message.text or "").startswith("/"):
+         await send_message(
+             message,
+             
