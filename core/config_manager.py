@@ -1,6 +1,7 @@
 import os
 from ast import literal_eval
 from importlib import import_module
+from typing import ClassVar
 
 
 def _int_if_possible(item):
@@ -20,7 +21,7 @@ class Config:
     PORT = 8080
     OWNER_ID = 0
     DATABASE_URL = ""
-    LOG_CHANNEL = []
+    LOG_CHANNEL: ClassVar[list] = []
 
     @classmethod
     def get(cls, key):

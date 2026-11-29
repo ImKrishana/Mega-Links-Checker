@@ -23,7 +23,13 @@ AUTO_UPDATE = environ.get("AUTO_UPDATE", "true").strip().lower() not in (
 
 
 def _git(*args):
-    return run(["git", *args], capture_output=True, text=True, timeout=300)
+    return run(
+        ["git", *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
 
 
 def _clean(text):
@@ -64,7 +70,7 @@ def update_repo():
     except FileNotFoundError:
         LOGGER.error("git is not installed. Skipping update.")
         return False
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         LOGGER.error("Update failed: %s", _clean(str(exc)))
         return False
 

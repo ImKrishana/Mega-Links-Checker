@@ -1,4 +1,4 @@
-from asyncio import sleep
+from asyncio import sleep, to_thread
 from html import escape
 from secrets import token_hex
 from time import time
@@ -41,6 +41,11 @@ async def _bc_send(rply, uid, forwarded, quietly):
         return await rply.forward(uid, disable_notification=quietly)
 
     return await rply.copy(uid, disable_notification=quietly)
+
+
+def _read_log():
+    with open("log.txt", "r") as f:
+        return f.read()
 
 
 def get_readable_time(seconds: int):
@@ -323,7 +328,7 @@ async def remove_blacklist(_, message):
         )
 
     bl_value = user_data.get(id_, {}).get("BLACKLIST")
-    is_bl, remaining = _get_blacklist_info(bl_value)
+    is_bl, _remaining = _get_blacklist_info(bl_value)
 
     if not is_bl:
         return await send_message(
@@ -413,8 +418,7 @@ async def log_cb(_, query):
         await query.answer("Fᴇᴛᴄʜɪɴɢ Lᴏɢ...")
 
         try:
-            with open("log.txt", "r") as f:
-                content = f.read()
+            content = await to_thread(_read_log)
 
             def parse(line):
                 parts = line.split("] [", 1)
@@ -460,7 +464,7 @@ async def log_cb(_, query):
                 None
             )
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.error(
                 f"TG Log Display : {e}",
                 exc_info=True
@@ -485,7 +489,7 @@ async def delete_broadcast(bc_id, message):
                 await sleep(e.value * 1.1)
                 await Zake.delete_messages(uid, msg_id)
             success += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.warning(f"Error deleting message for user {uid}: {e}")
             failed += 1
         total += 1
@@ -535,7 +539,7 @@ async def edit_broadcast(bc_id, message, rply):
                     reply_markup=rply.reply_markup,
                 )
             success += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.warning(f"Error editing message for user {uid}: {e}")
             failed += 1
         total += 1
@@ -633,7 +637,7 @@ async def broadcast(_, message):
         except InputUserDeactivated:
             await database.rm_pm_user(uid)
             d += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.warning(f"Error broadcasting message to user {uid}: {e}")
             u += 1
         if bc_msg:

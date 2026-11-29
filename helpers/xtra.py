@@ -265,7 +265,7 @@ async def send_message(
                 )
                 return
 
-            except Exception:
+            except Exception:  # noqa: BLE001
                 LOGGER.error(
                     "Error while sending photo",
                     exc_info=True
@@ -356,7 +356,7 @@ async def send_message(
     except ConnectionError:
         return
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(
             str(e),
             exc_info=True
@@ -435,7 +435,7 @@ async def edit_message(
     except OSError:
         return
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(
             str(e),
             exc_info=True
@@ -465,7 +465,7 @@ async def edit_reply_markup(message, buttons):
     except OSError:
         return
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(
             str(e),
             exc_info=True
@@ -514,7 +514,7 @@ async def send_file(
     except ConnectionError:
         return
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(
             str(e),
             exc_info=True
@@ -533,7 +533,7 @@ def new_task(func):
         async def runner():
             try:
                 return await func(*args, **kwargs)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 LOGGER.error(
                     f"Task {func.__name__} failed: {e}",
                     exc_info=True

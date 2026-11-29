@@ -1,4 +1,5 @@
 import os
+from asyncio import to_thread
 from signal import SIGINT, SIGTERM
 
 from pyrogram.types import BotCommand
@@ -12,10 +13,14 @@ from modules.cmds import close_session
 from web import start_web
 
 
+def _read_restart_msg():
+    with open(".restartmsg") as f:
+        return tuple(map(int, f))
+
+
 async def restart():
     if os.path.exists(".restartmsg"):
-        with open(".restartmsg") as f:
-            chat_id, msg_id = map(int, f)
+        chat_id, msg_id = await to_thread(_read_restart_msg)
 
         try:
             await Zake.edit_message_text(
@@ -23,7 +28,7 @@ async def restart():
                 message_id=msg_id,
                 text="<b><i>Restarted !</i></b>"
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.error(f"Restarting ERROR - {e}")
 
         try:
@@ -44,7 +49,7 @@ async def shutdown():
 
         try:
             await step()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.error(f"Error while closing {name}: {e}")
 
 
@@ -71,7 +76,7 @@ try:
 except KeyboardInterrupt:
     LOGGER.info("Interrupted by user")
 
-except Exception as e:
+except Exception as e:  # noqa: BLE001
     LOGGER.error(e, exc_info=True)
 
 finally:

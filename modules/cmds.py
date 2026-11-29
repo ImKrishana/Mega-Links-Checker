@@ -58,6 +58,11 @@ MAX_NAME_LEN = 200
 SESSION = None
 
 
+def _write_restart_msg(chat_id, msg_id):
+    with open(".restartmsg", "w") as f:
+        f.write(f"{chat_id}\n{msg_id}\n")
+
+
 def get_sender(message):
     return message.from_user or message.sender_chat
 
@@ -153,7 +158,7 @@ async def send_log(client, sender, links, results):
 
         LOGGER.info("MEGA log sent")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(
             f"MEGA log error - {e}",
             exc_info=True
@@ -211,7 +216,7 @@ async def auto_check_mega(client, message):
             LOGGER.info(f"MEGA check successful - {link}")
             return link, parse_mega_json(data, link)
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             LOGGER.error(
                 f"MEGA check error - {link} | {e}",
                 exc_info=True
@@ -306,7 +311,7 @@ async def start_cmd(client, message):
         ):
             await database.set_pm_users(message.from_user.id)
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(e, exc_info=True)
 
 
@@ -321,8 +326,7 @@ async def restart(_, message):
         # pull latest upstream code before re-exec (blocking git, so run in a thread)
         await asyncio.to_thread(update_repo)
 
-        with open(".restartmsg", "w") as f:
-            f.write(f"{msg.chat.id}\n{msg.id}\n")
+        await asyncio.to_thread(_write_restart_msg, msg.chat.id, msg.id)
 
         os.execl(
             sys.executable,
@@ -332,7 +336,7 @@ async def restart(_, message):
             "core",
         )
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         LOGGER.error(e, exc_info=True)
 
 
