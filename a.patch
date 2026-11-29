@@ -1,0 +1,929 @@
+diff --git a/Dockerfile b/Dockerfile
+index a6b9adc..bbdf747 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,13 +1,25 @@
+-FROM python:3.14-slim
++FROM python:3.12.8-slim
++
++ENV PYTHONUNBUFFERED=1 \
++    PYTHONDONTWRITEBYTECODE=1
+ 
+ WORKDIR /app
+ 
+ COPY requirements.txt .
+ 
+-RUN pip install --no-cache-dir -r requirements.txt
++# gcc is needed to build tgcrypto/uvloop if no wheel is available
++RUN apt-get update \
++    && apt-get install -y --no-install-recommends gcc libc6-dev \
++    && pip install --no-cache-dir -r requirements.txt \
++    && apt-get purge -y --auto-remove gcc libc6-dev \
++    && rm -rf /var/lib/apt/lists/*
++
++RUN useradd --create-home --uid 1000 app
+ 
+-COPY . .
++COPY --chown=app:app . .
+ 
+ RUN chmod +x start.sh
+ 
++USER app
++
+ CMD ["./start.sh"]
+diff --git a/README.md b/README.md
+index 8c423ca..1f47c35 100644
+--- a/README.md
++++ b/README.md
+@@ -117,7 +117,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
+    API_HASH = "your_telegram_api_hash"
+    DATABASE_URL = "your_mongodb_url"
+    OWNER_ID = 123456789
+-   LOG_CHANNEL [-100xxxxxxxx]
++   LOG_CHANNEL = [-100xxxxxxxx]
+    ```
+ 
+ 4. **Commit Changes**
+diff --git a/bot.py b/bot.py
+index 71b53e2..527e47f 100644
+--- a/bot.py
++++ b/bot.py
+@@ -3,11 +3,11 @@ from logging import (
+     ERROR,
+     INFO,
+     WARNING,
+-    FileHandler,
+     StreamHandler,
+     basicConfig,
+     getLogger,
+ )
++from logging.handlers import RotatingFileHandler
+ 
+ from uvloop import install
+ from pyrogram import Client
+@@ -24,7 +24,15 @@ getLogger("aiohttp").setLevel(WARNING)
+ basicConfig(
+     format="[%(asctime)s] [%(levelname)s] - %(message)s",
+     datefmt="%d-%b-%y %I:%M:%S %p",
+-    handlers=[FileHandler("log.txt"), StreamHandler()],
++    handlers=[
++        RotatingFileHandler(
++            "log.txt",
++            maxBytes=5 * 1024 * 1024,
++            backupCount=2,
++            encoding="utf-8",
++        ),
++        StreamHandler(),
++    ],
+     level=INFO,
+ )
+ 
+diff --git a/core/config_manager.py b/core/config_manager.py
+index 3b85470..4f3fc14 100644
+--- a/core/config_manager.py
++++ b/core/config_manager.py
+@@ -3,6 +3,16 @@ from ast import literal_eval
+ from importlib import import_module
+ 
+ 
++def _int_if_possible(item):
++    if isinstance(item, str):
++        try:
++            return int(item.strip())
++        except ValueError:
++            return item
++
++    return item
++
++
+ class Config:
+     API_ID = 0
+     API_HASH = ""
+@@ -92,23 +102,30 @@ class Config:
+                 return current
+ 
+         if isinstance(current, list):
++            items = None
++
+             if isinstance(value, list):
+-                return value
++                items = value
+ 
+-            if isinstance(value, str):
++            elif isinstance(value, str):
+                 try:
+                     parsed = literal_eval(value)
+ 
+                     if isinstance(parsed, list):
+-                        return parsed
++                        items = parsed
+                 except (ValueError, SyntaxError):
+                     pass
+ 
+-                return [
+-                    item.strip()
+-                    for item in value.split(",")
+-                    if item.strip()
+-                ]
++                if items is None:
++                    items = [
++                        item.strip()
++                        for item in value.split(",")
++                        if item.strip()
++                    ]
++
++            if items is not None:
++                # chat IDs like "-100123" must be ints, not usernames
++                return [_int_if_possible(item) for item in items]
+ 
+         if isinstance(current, dict):
+             if isinstance(value, dict):
+diff --git a/core/handlers.py b/core/handlers.py
+index ff6fe8a..0d6d65d 100644
+--- a/core/handlers.py
++++ b/core/handlers.py
+@@ -7,6 +7,16 @@ from helpers.filters import CustomFilters
+ 
+ 
+ async def add_handlers():
++    # group=-1 runs before the default group (0); the handler calls
++    # stop_propagation() so blacklisted users reach nothing else.
++    Zake.add_handler(
++        MessageHandler(
++            black_listed,
++            CustomFilters.blacklisted
++        ),
++        group=-1
++    )
++
+     Zake.add_handler(
+         MessageHandler(
+             start_cmd,
+@@ -51,14 +61,6 @@ async def add_handlers():
+         )
+     )
+ 
+-    Zake.add_handler(
+-        MessageHandler(
+-            black_listed,
+-            filters.regex(r"^/")
+-            & CustomFilters.blacklisted
+-        )
+-    )
+-
+     Zake.add_handler(
+         MessageHandler(
+             ping,
+diff --git a/helpers/db.py b/helpers/db.py
+index 286d209..39955dc 100644
+--- a/helpers/db.py
++++ b/helpers/db.py
+@@ -1,3 +1,5 @@
++from time import time
++
+ from pymongo import AsyncMongoClient
+ from pymongo.errors import PyMongoError
+ from pymongo.server_api import ServerApi
+@@ -13,6 +15,13 @@ class DbManager:
+         self.db = None
+ 
+     async def connect(self):
++        if not Config.DATABASE_URL:
++            LOGGER.warning("DATABASE_URL is empty. Running without a database.")
++            self.db = None
++            self._conn = None
++            self._return = True
++            return
++
+         try:
+             if self._conn is not None:
+                 await self._conn.close()
+@@ -42,13 +51,18 @@ class DbManager:
+         if self._return:
+             return
+ 
+-        if not bool(await self.db.pm_users.find_one({"_id": user_id})):
+-            await self.db.pm_users.insert_one({"_id": user_id})
++        res = await self.db.pm_users.update_one(
++            {"_id": user_id},
++            {"$setOnInsert": {"added_at": time()}},
++            upsert=True
++        )
++
++        if res.upserted_id is not None:
+             LOGGER.info(f"New PM User Added : {user_id}")
+ 
+     async def get_pm_uids(self):
+         if self._return:
+-            return
++            return []
+ 
+         return [doc["_id"] async for doc in self.db.pm_users.find({})]
+ 
+@@ -64,6 +78,9 @@ class DbManager:
+ 
+         data = user_data.get(user_id, {}).copy()
+ 
++        if not data:
++            return
++
+         await self.db.users.update_one(
+             {"_id": user_id},
+             {"$set": data},
+diff --git a/helpers/filters.py b/helpers/filters.py
+index f7ddc41..07c1fde 100644
+--- a/helpers/filters.py
++++ b/helpers/filters.py
+@@ -9,6 +9,13 @@ def _source_message(update):
+     return getattr(update, "message", None) or update
+ 
+ 
++def _sender(update):
++    return (
++        getattr(update, "from_user", None)
++        or getattr(update, "sender_chat", None)
++    )
++
++
+ def _chat_context(update):
+     message = _source_message(update)
+     chat = getattr(message, "chat", None)
+@@ -28,13 +35,22 @@ def _chat_context(update):
+ class CustomFilters:
+ 
+     async def owner_filter(self, _, update):
+-        user = update.from_user or update.sender_chat
++        user = _sender(update)
++
++        if user is None:
++            return False
++
+         return user.id == Config.OWNER_ID
+ 
+     owner = create(owner_filter)
+ 
+     async def authorized_user(self, _, update):
+-        uid = (update.from_user or update.sender_chat).id
++        user = _sender(update)
++
++        if user is None:
++            return False
++
++        uid = user.id
+         chat_id, thread_id = _chat_context(update)
+ 
+         return bool(
+@@ -71,7 +87,12 @@ class CustomFilters:
+     authorized = create(authorized_user)
+ 
+     async def blacklisted_user(self, _, update):
+-        uid = (update.from_user or update.sender_chat).id
++        user = _sender(update)
++
++        if user is None:
++            return False
++
++        uid = user.id
+ 
+         if uid not in user_data:
+             return False
+diff --git a/helpers/xtra.py b/helpers/xtra.py
+index fc9149f..546a339 100644
+--- a/helpers/xtra.py
++++ b/helpers/xtra.py
+@@ -1,3 +1,4 @@
++import re
+ from asyncio import gather, sleep
+ from functools import wraps
+ 
+@@ -29,6 +30,37 @@ from bot import Zake, LOGGER, bot_loop, user_data
+ 
+ 
+ URL_SCHEMES = ("http://", "https://", "tg://")
++MAX_MESSAGE_LEN = 4096
++
++_TAG_RE = re.compile(r"<(/?)([a-zA-Z0-9-]+)[^<>]*>")
++_background_tasks = set()
++
++
++def truncate_html(text, limit=MAX_MESSAGE_LEN):
++    """Cut HTML text at an entry boundary and close any open tags."""
++    if len(text) <= limit:
++        return text
++
++    cut = text.rfind("\n\n", 0, limit)
++
++    if cut <= 0:
++        cut = limit
++
++    text = text[:cut]
++    text = re.sub(r"<[^<>]*$", "", text)
++    text = re.sub(r"&\w*$", "", text)
++
++    stack = []
++
++    for closing, name in _TAG_RE.findall(text):
++        if closing:
++            if name in stack:
++                while stack and stack.pop() != name:
++                    pass
++        else:
++            stack.append(name)
++
++    return text + "".join(f"</{name}>" for name in reversed(stack))
+ 
+ 
+ def _btn_style(style=None):
+@@ -291,9 +323,13 @@ async def send_message(
+         )
+ 
+     except MessageTooLong:
++        if len(text) <= MAX_MESSAGE_LEN:
++            LOGGER.error("Message still too long after truncation")
++            return
++
+         return await send_message(
+             message,
+-            text[:4096],
++            truncate_html(text, MAX_MESSAGE_LEN),
+             buttons,
+             block,
+             photo,
+@@ -313,18 +349,9 @@ async def send_message(
+ 
+     except PeerIdInvalid:
+         LOGGER.warning(
+-            f"PeerIdInvalid {type(message)}"
++            f"PeerIdInvalid {type(message)} - {message}"
+         )
+-
+-        if isinstance(message, (int, str)):
+-            return await send_message(
+-                int(message),
+-                text,
+-                buttons,
+-                block,
+-                photo,
+-                **kwargs
+-            )
++        return
+ 
+     except ConnectionError:
+         return
+@@ -368,6 +395,18 @@ async def edit_message(
+     except (MessageNotModified, MessageEmpty):
+         pass
+ 
++    except MessageTooLong:
++        if not isinstance(text, str) or len(text) <= MAX_MESSAGE_LEN:
++            LOGGER.error("Edited message too long")
++            return
++
++        return await edit_message(
++            message,
++            truncate_html(text, MAX_MESSAGE_LEN),
++            buttons,
++            block
++        )
++
+     except ReplyMarkupInvalid as rmi:
+         LOGGER.warning(str(rmi))
+ 
+@@ -491,9 +530,19 @@ def update_user_ldata(id_, key, value):
+ def new_task(func):
+     @wraps(func)
+     async def wrapper(*args, **kwargs):
+-        task = bot_loop.create_task(
+-            func(*args, **kwargs)
+-        )
++        async def runner():
++            try:
++                return await func(*args, **kwargs)
++            except Exception as e:
++                LOGGER.error(
++                    f"Task {func.__name__} failed: {e}",
++                    exc_info=True
++                )
++
++        task = bot_loop.create_task(runner())
++        # keep a strong reference so the task is not garbage collected
++        _background_tasks.add(task)
++        task.add_done_callback(_background_tasks.discard)
+         return task
+ 
+-    return wrapper
+\ No newline at end of file
++    return wrapper
+diff --git a/main.py b/main.py
+index bf49296..7b32ba1 100644
+--- a/main.py
++++ b/main.py
+@@ -1,4 +1,5 @@
+ import os
++from signal import SIGINT, SIGTERM
+ 
+ from pyrogram.types import BotCommand
+ 
+@@ -7,6 +8,7 @@ from core.config_manager import Config
+ from core.handlers import add_handlers
+ from core.startup import load_user_data
+ from helpers.db import database
++from modules.cmds import close_session
+ from web import start_web
+ 
+ 
+@@ -30,20 +32,48 @@ async def restart():
+             pass
+ 
+ 
++async def shutdown():
++    for name, step in (
++        ("HTTP session", close_session),
++        ("web server", web_runner.cleanup if web_runner else None),
++        ("database", database.disconnect),
++        ("client", Zake.stop if Zake.is_connected else None),
++    ):
++        if step is None:
++            continue
++
++        try:
++            await step()
++        except Exception as e:
++            LOGGER.error(f"Error while closing {name}: {e}")
++
++
++web_runner = None
++
+ try:
++    for sig in (SIGINT, SIGTERM):
++        try:
++            bot_loop.add_signal_handler(sig, bot_loop.stop)
++        except NotImplementedError:
++            pass
++
+     bot_loop.run_until_complete(database.connect())
+     bot_loop.run_until_complete(load_user_data())
+     bot_loop.run_until_complete(add_handlers())
+     web_runner = bot_loop.run_until_complete(start_web(Config.PORT))
+     LOGGER.info(f"Wserver started - {Config.PORT}")
+     bot_loop.run_until_complete(Zake.start())
+-    Zake.me = bot_loop.run_until_complete(Zake.get_me())
+     LOGGER.info(f"TheZake Client Started - @{Zake.me.username}")
+     bot_loop.run_until_complete(Zake.set_bot_commands([BotCommand("start", "Start the bot"), BotCommand("ping", "Check bot ping"), BotCommand("broadcast", "Broadcast message"), BotCommand("authorize", "Authorize chat"), BotCommand("unauthorize", "Unauthorize chat"), BotCommand("blacklist", "Blacklist user"), BotCommand("unblacklist", "Remove blacklist"), BotCommand("log", "Get bot logs"), BotCommand("restart", "Restart bot")]))
+     bot_loop.run_until_complete(restart())
+     bot_loop.run_forever()
+ 
++except KeyboardInterrupt:
++    LOGGER.info("Interrupted by user")
++
+ except Exception as e:
+     LOGGER.error(e, exc_info=True)
++
++finally:
++    bot_loop.run_until_complete(shutdown())
+     LOGGER.info("Bot Stopped !")
+-    bot_loop.run_until_complete(Zake.stop())
+diff --git a/modules/cmds.py b/modules/cmds.py
+index 4fd6268..06b852b 100644
+--- a/modules/cmds.py
++++ b/modules/cmds.py
+@@ -6,18 +6,19 @@ import sys
+ from time import monotonic
+ import aiohttp
+ 
+-from pyrogram.enums import ButtonStyle
+-from pyrogram.types import (
+-    InlineKeyboardButton,
+-    InlineKeyboardMarkup,
+-    WebAppInfo,
+-    LinkPreviewOptions,
+-)
++from pyrogram.enums import ButtonStyle, ChatType
++from pyrogram.types import LinkPreviewOptions
+ 
+ from core.config_manager import Config
+ from bot import LOGGER
+ from helpers.db import database
+-from helpers.xtra import ButtonMaker, edit_message, send_message, new_task
++from helpers.xtra import (
++    ButtonMaker,
++    edit_message,
++    new_task,
++    send_message,
++    truncate_html,
++)
+ 
+ WELCOME = (
+     "<b>Hᴇʟʟᴏ!</b>\n\n"
+@@ -48,6 +49,11 @@ LINK_REGEX = (
+ 
+ API_URL = "https://mega-checker-api-9qj8.onrender.com/api"
+ 
++MAX_LINKS = 10
++MAX_CONCURRENT_CHECKS = 5
++CHUNK_LIMIT = 3800
++MAX_NAME_LEN = 200
++
+ SESSION = None
+ 
+ 
+@@ -55,9 +61,34 @@ def get_sender(message):
+     return message.from_user or message.sender_chat
+ 
+ 
++def chunk_results(results, footer="", limit=CHUNK_LIMIT):
++    """Group entries into messages, always cutting at an entry boundary."""
++    sep = "\n\n"
++    room = limit - len(footer)
++    chunks, current = [], ""
++
++    for entry in results:
++        entry = truncate_html(entry, room)
++        candidate = f"{current}{sep}{entry}" if current else entry
++
++        if current and len(candidate) > room:
++            chunks.append(current)
++            current = entry
++        else:
++            current = candidate
++
++    if current:
++        chunks.append(current)
++
++    if chunks:
++        chunks[-1] += footer
++
++    return chunks
++
++
+ def parse_mega_json(data, link):
+     return CHECK_FORMAT.format(
+-        name=html.escape(str(data.get("name", "-"))),
++        name=html.escape(str(data.get("name", "-"))[:MAX_NAME_LEN]),
+         type_=html.escape(str(data.get("type", "-"))),
+         files=data.get("files", "-"),
+         folders=data.get("folders", "-"),
+@@ -111,12 +142,11 @@ async def send_log(client, sender, links, results):
+             f"<b>Lɪɴᴋs:</b> <code>{len(links)}</code>\n"
+             f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n"
+             + "\n\n".join(results)
+-            + FOOTER
+         )
+ 
+         await client.send_message(
+             Config.LOG_CHANNEL[0],
+-            text,
++            truncate_html(text, 4096 - len(FOOTER)) + FOOTER,
+             disable_web_page_preview=True,
+         )
+ 
+@@ -132,13 +162,16 @@ async def send_log(client, sender, links, results):
+ async def auto_check_mega(client, message):
+     text = message.text or message.caption or ""
+ 
+-    links = list(dict.fromkeys(
++    all_links = list(dict.fromkeys(
+         re.findall(LINK_REGEX, text)
+     ))
+ 
+-    if not links:
++    if not all_links:
+         return
+ 
++    links = all_links[:MAX_LINKS]
++    skipped = len(all_links) - len(links)
++
+     sender = get_sender(message)
+     sender_id = sender.id if sender else 0
+ 
+@@ -154,17 +187,19 @@ async def auto_check_mega(client, message):
+ 
+     session = await get_session()
+     timeout = aiohttp.ClientTimeout(total=60)
++    sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
+ 
+     async def check(link):
+         try:
+-            LOGGER.info(f"Checking MEGA link - {link}")
++            async with sem:
++                LOGGER.info(f"Checking MEGA link - {link}")
+ 
+-            async with session.post(
+-                API_URL,
+-                json={"url": link},
+-                timeout=timeout,
+-            ) as resp:
+-                data = await resp.json()
++                async with session.post(
++                    API_URL,
++                    json={"url": link},
++                    timeout=timeout,
++                ) as resp:
++                    data = await resp.json()
+ 
+             if "error" in data:
+                 LOGGER.warning(
+@@ -173,7 +208,7 @@ async def auto_check_mega(client, message):
+                 return None
+ 
+             LOGGER.info(f"MEGA check successful - {link}")
+-            return parse_mega_json(data, link)
++            return link, parse_mega_json(data, link)
+ 
+         except Exception as e:
+             LOGGER.error(
+@@ -182,15 +217,12 @@ async def auto_check_mega(client, message):
+             )
+             return None
+ 
+-    results = await asyncio.gather(
++    checked = await asyncio.gather(
+         *(check(link) for link in links)
+     )
+ 
+-    results = [
+-        result
+-        for result in results
+-        if result
+-    ]
++    # list of (link, formatted_text) tuples
++    results = [item for item in checked if item]
+ 
+     LOGGER.info(
+         f"MEGA check completed - User: {sender_id} | "
+@@ -201,7 +233,7 @@ async def auto_check_mega(client, message):
+         client,
+         sender,
+         links,
+-        results,
++        [text for _, text in results],
+     )
+ 
+     if not results:
+@@ -211,29 +243,39 @@ async def auto_check_mega(client, message):
+         )
+         return
+ 
++    footer = FOOTER
++
++    if skipped:
++        footer = (
++            f"\n\n<i>Oɴʟʏ ᴛʜᴇ ғɪʀsᴛ {MAX_LINKS} ʟɪɴᴋs ᴡᴇʀᴇ ᴄʜᴇᴄᴋᴇᴅ. "
++            f"{skipped} sᴋɪᴘᴘᴇᴅ.</i>"
++        ) + FOOTER
++
++    chunks = chunk_results(
++        [text for _, text in results],
++        footer,
++    )
++
+     buttons = None
+ 
+     if len(results) == 1:
+-        match = re.search(
+-            LINK_REGEX,
+-            results[0]
++        maker = ButtonMaker()
++        maker.url_button(
++            "Oᴘᴇɴ Iɴ MEGA",
++            results[0][0],
++            style=ButtonStyle.PRIMARY,
+         )
+-
+-        if match:
+-            maker = ButtonMaker()
+-            maker.url_button(
+-                "Oᴘᴇɴ Iɴ MEGA",
+-                match.group(0),
+-                style=ButtonStyle.PRIMARY,
+-            )
+-            buttons = maker.build_menu(1)
++        buttons = maker.build_menu(1)
+ 
+     await edit_message(
+         wait,
+-        "\n\n".join(results) + FOOTER,
+-        buttons,
++        chunks[0],
++        buttons if len(chunks) == 1 else None,
+     )
+ 
++    for extra in chunks[1:]:
++        await send_message(message, extra)
++
+ 
+ @new_task
+ async def start_cmd(client, message):
+@@ -257,7 +299,10 @@ async def start_cmd(client, message):
+             ),
+         )
+ 
+-        if message.from_user:
++        if (
++            message.from_user
++            and message.chat.type == ChatType.PRIVATE
++        ):
+             await database.set_pm_users(message.from_user.id)
+ 
+     except Exception as e:
+diff --git a/modules/sudo.py b/modules/sudo.py
+index ddaa2d5..189eff2 100644
+--- a/modules/sudo.py
++++ b/modules/sudo.py
+@@ -27,6 +27,22 @@ from helpers.xtra import (
+ bc_cache = {}
+ 
+ 
++def _is_forwarded(msg):
++    return bool(
++        getattr(msg, "forward_date", None)
++        or getattr(msg, "forward_from", None)
++        or getattr(msg, "forward_from_chat", None)
++        or getattr(msg, "forward_origin", None)
++    )
++
++
++async def _bc_send(rply, uid, forwarded, quietly):
++    if forwarded:
++        return await rply.forward(uid, disable_notification=quietly)
++
++    return await rply.copy(uid, disable_notification=quietly)
++
++
+ def get_readable_time(seconds: int):
+     periods = [("d", 86400), ("h", 3600), ("m", 60), ("s", 1)]
+     result = ""
+@@ -334,13 +350,18 @@ async def remove_blacklist(_, message):
+     )
+ 
+ 
+-@new_task
+ async def black_listed(_, message):
+-    await send_message(
+-        message,
+-        "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n"
+-        "<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
+-    )
++    # Registered in group=-1. Not wrapped in new_task: stop_propagation()
++    # must be raised inside the handler itself to block later groups.
++    # Only commands get a reply; everything else is ignored silently.
++    if (message.text or "").startswith("/"):
++        await send_message(
++            message,
++            "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n"
++            "<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
++        )
++
++    message.stop_propagation()
+ 
+ 
+ @new_task
+@@ -458,16 +479,17 @@ async def delete_broadcast(bc_id, message):
+     msgs = bc_cache.get(bc_id, [])
+     for uid, msg_id in msgs:
+         try:
+-            await (await Zake.get_messages(uid, msg_id)).delete()
+-            success += 1
+-        except FloodWait as e:
+-            await sleep(e.value)
+-            await (await Zake.get_messages(uid, msg_id)).delete()
++            try:
++                await Zake.delete_messages(uid, msg_id)
++            except FloodWait as e:
++                await sleep(e.value * 1.1)
++                await Zake.delete_messages(uid, msg_id)
+             success += 1
+         except Exception as e:
+-            print(f"Error deleting message for user {uid}: {e}")
++            LOGGER.warning(f"Error deleting message for user {uid}: {e}")
+             failed += 1
+         total += 1
++        await sleep(0.05)
+     return await edit_message(
+         temp_wait,
+         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Dᴇʟᴇᴛᴇᴅ Sᴛᴀᴛs :</i></b>
+@@ -490,32 +512,34 @@ async def edit_broadcast(bc_id, message, rply):
+     )
+     total, success, failed = 0, 0, 0
+     for uid, msg_id in bc_cache[bc_id]:
+-        msg = await Zake.get_messages(uid, msg_id)
+-        if hasattr(msg, "forward_from"):
+-            return await edit_message(
+-                temp_wait,
+-                "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
+-            )
+         try:
+-            await msg.edit(
+-                text=rply.text,
+-                entities=rply.entities,
+-                reply_markup=rply.reply_markup,
+-            )
+-            await sleep(0.3)
+-            success += 1
+-        except FloodWait as e:
+-            await sleep(e.value)
+-            await msg.edit(
+-                text=rply.text,
+-                entities=rply.entities,
+-                reply_markup=rply.reply_markup,
+-            )
++            msg = await Zake.get_messages(uid, msg_id)
++
++            if _is_forwarded(msg):
++                return await edit_message(
++                    temp_wait,
++                    "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
++                )
++
++            try:
++                await msg.edit(
++                    text=rply.text,
++                    entities=rply.entities,
++                    reply_markup=rply.reply_markup,
++                )
++            except FloodWait as e:
++                await sleep(e.value * 1.1)
++                await msg.edit(
++                    text=rply.text,
++                    entities=rply.entities,
++                    reply_markup=rply.reply_markup,
++                )
+             success += 1
+         except Exception as e:
+-            print(f"Error editing message for user {uid}: {e}")
++            LOGGER.warning(f"Error editing message for user {uid}: {e}")
+             failed += 1
+         total += 1
++        await sleep(0.3)
+     return await edit_message(
+         temp_wait,
+         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Eᴅɪᴛᴇᴅ Sᴛᴀᴛs :</i></b>
+@@ -594,22 +618,14 @@ async def broadcast(_, message):
+     bc_hash, bc_msgs = token_hex(5), []
+     pls_wait = await send_message(message, status.format(t=0, s=0, b=0, d=0, u=0))
+     t, s, b, d, u = 0, 0, 0, 0, 0
+-    for uid in await database.get_pm_uids():
++    for uid in await database.get_pm_uids() or []:
+         bc_msg = None
+         try:
+-            bc_msg = (
+-                await rply.forward(uid, disable_notification=quietly)
+-                if forwarded
+-                else await rply.copy(uid, disable_notification=quietly)
+-            )
+-            s += 1
+-        except FloodWait as e:
+-            await sleep(e.value * 1.1)
+-            bc_msg = (
+-                await rply.forward(uid, disable_notification=quietly)
+-                if forwarded
+-                else await rply.copy(uid, disable_notification=quietly)
+-            )
++            try:
++                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
++            except FloodWait as e:
++                await sleep(e.value * 1.1)
++                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
+             s += 1
+         except UserIsBlocked:
+             await database.rm_pm_user(uid)
+@@ -618,11 +634,12 @@ async def broadcast(_, message):
+             await database.rm_pm_user(uid)
+             d += 1
+         except Exception as e:
+-            print(f"Error broadcasting message to user {uid}: {e}")
++            LOGGER.warning(f"Error broadcasting message to user {uid}: {e}")
+             u += 1
+         if bc_msg:
+             bc_msgs.append((uid, bc_msg.id))
+         t += 1
++        await sleep(0.05)
+         if (time() - updater) > 10:
+             await edit_message(pls_wait, status.format(t=t, s=s, b=b, d=d, u=u))
+             updater = time()
+diff --git a/requirements.txt b/requirements.txt
+index 1cf2a65..068e545 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,3 +1,4 @@
+ wzgram[fast]==3.1.1
++uvloop
+ aiohttp
+-pymongo
++pymongo>=4.13
+diff --git a/runtime.txt b/runtime.txt
+index 546f3c8..b3e0640 100644
+--- a/runtime.txt
++++ b/runtime.txt
+@@ -1 +1 @@
+-python-3.11.9
++python-3.12.8
+diff --git a/start.sh b/start.sh
+index 2dd159d..2ecc4df 100644
+--- a/start.sh
++++ b/start.sh
+@@ -1 +1,2 @@
+-python3 -B main.py
+\ No newline at end of file
++#!/bin/sh
++exec python3 -B main.py
