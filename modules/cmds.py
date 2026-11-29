@@ -198,7 +198,6 @@ async def auto_check_mega(client, message):
 
     checked = await asyncio.gather(*(check(link) for link in links))
 
-    # list of (link, formatted_text) tuples
     results = [item for item in checked if item]
 
     LOGGER.info(
@@ -284,7 +283,6 @@ async def restart(_, message):
     try:
         msg = await send_message(message, "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>")
 
-        # pull latest upstream code before re-exec (blocking git, so run in a thread)
         await asyncio.to_thread(update_repo)
 
         await asyncio.to_thread(_write_restart_msg, msg.chat.id, msg.id)

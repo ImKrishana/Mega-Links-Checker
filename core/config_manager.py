@@ -120,7 +120,6 @@ class Config:
                     items = [item.strip() for item in value.split(",") if item.strip()]
 
             if items is not None:
-                # chat IDs like "-100123" must be ints, not usernames
                 return [_int_if_possible(item) for item in items]
 
         if isinstance(current, dict):
