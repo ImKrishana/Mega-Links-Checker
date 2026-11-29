@@ -131,12 +131,17 @@ async def send_log(client, sender, links, results):
                 or "Unknown"
             )
 
+        log_results = [
+            re.sub(r'<a href="([^"]+)">.*?</a>', lambda match: match.group(1), result)
+            for result in results
+        ]
         text = (
             "<b>MEGA Cʜᴇᴄᴋ Lᴏɢ</b>\n\n"
             f"<b>Uѕᴇʀ:</b> {name}\n"
             f"<b>Uѕᴇʀ ID:</b> <code>{uid}</code>\n"
             f"<b>Lɪɴᴋs:</b> <code>{len(links)}</code>\n"
-            f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n" + "\n\n".join(results)
+            f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n"
+            + "\n\n".join(log_results)
         )
 
         await client.send_message(
@@ -261,7 +266,7 @@ async def start_cmd(client, message):
 
         await send_message(
             message,
-            WELCOME + FOOTER,
+            WELCOME,
             buttons.build_menu(1),
             disable_web_page_preview=False,
             link_preview_options=LinkPreviewOptions(
