@@ -1,0 +1,192 @@
+diff --git a/Dockerfile b/Dockerfile
+index bbdf747..0e0e714 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -7,9 +7,10 @@ WORKDIR /app
+ 
+ COPY requirements.txt .
+ 
+-# gcc is needed to build tgcrypto/uvloop if no wheel is available
++# git is used by updater.py; gcc is only needed to build tgcrypto/uvloop
++# when no wheel is available (removed again after pip install)
+ RUN apt-get update \
+-    && apt-get install -y --no-install-recommends gcc libc6-dev \
++    && apt-get install -y --no-install-recommends git gcc libc6-dev \
+     && pip install --no-cache-dir -r requirements.txt \
+     && apt-get purge -y --auto-remove gcc libc6-dev \
+     && rm -rf /var/lib/apt/lists/*
+diff --git a/README.md b/README.md
+index 22b8d36..e52a062 100644
+--- a/README.md
++++ b/README.md
+@@ -168,9 +168,21 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
+ | `DATABASE_URL` | **Yes** | MongoDB connection URL used for storing bot data |
+ | `LOG_CHANNEL` | No | Optional: Channel ID for logging mega links (format: `-100xxxxxxxxxx`) |
+ | `PORT` | No | Port used by the web server (default: `8080`) |
++| `UPSTREAM_REPO` | No | Repo the bot pulls updates from on start/restart (default: this repo). Set it to your fork if you customize the code |
++| `UPSTREAM_BRANCH` | No | Branch to pull from (default: `main`) |
++| `AUTO_UPDATE` | No | `true` (default) / `false`. Set `false` to disable auto update |
+ 
+ </details>
+ 
++## Auto Update
++
++On every start (`start.sh`) and on `/restart`, `updater.py` fetches `UPSTREAM_REPO`/`UPSTREAM_BRANCH` and runs `git reset --hard FETCH_HEAD`, so new commits are applied automatically.
++
++- Local edits to files tracked upstream are overwritten. Untracked files (like `config.py` if upstream doesn't track it) are kept.
++- Updater settings are read from environment variables only.
++- Set `AUTO_UPDATE=false` to turn it off.
++- Only point `UPSTREAM_REPO` at a repo you trust, since its code runs on your server.
++
+ ## Screenshots/Demo
+ 
+ <details>
+diff --git a/app.json b/app.json
+index 246b090..88d2d97 100644
+--- a/app.json
++++ b/app.json
+@@ -35,6 +35,21 @@
+       "required": false,
+       "value": "[]"
+     },
++    "UPSTREAM_REPO": {
++      "description": "Repo to pull updates from on start/restart",
++      "required": false,
++      "value": "https://github.com/ImKrishana/Mega-Links-Checker"
++    },
++    "UPSTREAM_BRANCH": {
++      "description": "Branch to pull updates from",
++      "required": false,
++      "value": "main"
++    },
++    "AUTO_UPDATE": {
++      "description": "Set to false to disable auto update on start/restart",
++      "required": false,
++      "value": "true"
++    },
+     "PORT": {
+       "description": "Web server port",
+       "required": false,
+diff --git a/modules/cmds.py b/modules/cmds.py
+index 036756f..cee6f24 100644
+--- a/modules/cmds.py
++++ b/modules/cmds.py
+@@ -12,6 +12,7 @@ from pyrogram.types import LinkPreviewOptions
+ from core.config_manager import Config
+ from core import LOGGER
+ from helpers.db import database
++from updater import update_repo
+ from helpers.xtra import (
+     ButtonMaker,
+     edit_message,
+@@ -317,6 +318,9 @@ async def restart(_, message):
+             "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>"
+         )
+ 
++        # pull latest upstream code before re-exec (blocking git, so run in a thread)
++        await asyncio.to_thread(update_repo)
++
+         with open(".restartmsg", "w") as f:
+             f.write(f"{msg.chat.id}\n{msg.id}\n")
+ 
+diff --git a/render.yaml b/render.yaml
+index 71673ac..03e6165 100644
+--- a/render.yaml
++++ b/render.yaml
+@@ -20,5 +20,5 @@ services:
+         sync: false
+     region: singapore
+     buildCommand: pip install -r requirements.txt
+-    startCommand: python3 -m core
++    startCommand: sh start.sh
+     autoDeployTrigger: "off"
+diff --git a/start.sh b/start.sh
+index 9d7a105..9098533 100644
+--- a/start.sh
++++ b/start.sh
+@@ -1,2 +1,3 @@
+ #!/bin/sh
++python3 updater.py
+ exec python3 -B -m core
+diff --git a/updater.py b/updater.py
+new file mode 100644
+index 0000000..bafcdab
+--- /dev/null
++++ b/updater.py
+@@ -0,0 +1,76 @@
++import logging
++from os import environ, path as ospath
++from subprocess import run
++
++logging.basicConfig(
++    format="[%(asctime)s] [%(levelname)s] - %(message)s",
++    datefmt="%d-%b-%y %I:%M:%S %p",
++    level=logging.INFO,
++)
++LOGGER = logging.getLogger("updater")
++
++UPSTREAM_REPO = environ.get(
++    "UPSTREAM_REPO",
++    "https://github.com/ImKrishana/Mega-Links-Checker",
++).strip()
++UPSTREAM_BRANCH = environ.get("UPSTREAM_BRANCH", "main").strip() or "main"
++AUTO_UPDATE = environ.get("AUTO_UPDATE", "true").strip().lower() not in (
++    "false",
++    "0",
++    "no",
++    "off",
++)
++
++
++def _git(*args):
++    return run(["git", *args], capture_output=True, text=True, timeout=300)
++
++
++def _clean(text):
++    text = (text or "").strip()
++    if UPSTREAM_REPO:
++        text = text.replace(UPSTREAM_REPO, "<repo>")
++    return text[:500]
++
++
++def update_repo():
++    if not AUTO_UPDATE:
++        LOGGER.info("AUTO_UPDATE is disabled. Skipping update.")
++        return False
++
++    if not UPSTREAM_REPO:
++        LOGGER.error("No UPSTREAM_REPO found. Skipping update.")
++        return False
++
++    try:
++        if not ospath.exists(".git"):
++            result = _git("init", "-q")
++            if result.returncode != 0:
++                LOGGER.error("git init failed: %s", _clean(result.stderr))
++                return False
++
++        if _git("remote", "add", "origin", UPSTREAM_REPO).returncode != 0:
++            _git("remote", "set-url", "origin", UPSTREAM_REPO)
++
++        fetch = _git("fetch", "origin", UPSTREAM_BRANCH, "-q")
++        if fetch.returncode != 0:
++            LOGGER.error("Update failed at fetch: %s", _clean(fetch.stderr))
++            return False
++
++        reset = _git("reset", "--hard", "FETCH_HEAD", "-q")
++        if reset.returncode != 0:
++            LOGGER.error("Update failed at reset: %s", _clean(reset.stderr))
++            return False
++    except FileNotFoundError:
++        LOGGER.error("git is not installed. Skipping update.")
++        return False
++    except Exception as exc:
++        LOGGER.error("Update failed: %s", _clean(str(exc)))
++        return False
++
++    LOGGER.info("Repo updated successfully with latest commits.")
++    return True
++
++
++if __name__ == "__main__":
++    update_repo()
