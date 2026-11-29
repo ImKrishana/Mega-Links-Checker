@@ -1,0 +1,150 @@
+diff --git a/README.md b/README.md
+index 1f47c35..22b8d36 100644
+--- a/README.md
++++ b/README.md
+@@ -49,7 +49,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
+ 
+   4. **Run the bot:**
+       ```sh
+-      python3 main.py
++      python3 -m core
+       ```
+ 
+ </details>
+diff --git a/bot.py b/core/__init__.py
+similarity index 100%
+rename from bot.py
+rename to core/__init__.py
+diff --git a/main.py b/core/__main__.py
+similarity index 98%
+rename from main.py
+rename to core/__main__.py
+index 7b32ba1..9f50754 100644
+--- a/main.py
++++ b/core/__main__.py
+@@ -3,7 +3,7 @@ from signal import SIGINT, SIGTERM
+ 
+ from pyrogram.types import BotCommand
+ 
+-from bot import Zake, LOGGER, bot_loop
++from core import Zake, LOGGER, bot_loop
+ from core.config_manager import Config
+ from core.handlers import add_handlers
+ from core.startup import load_user_data
+diff --git a/core/handlers.py b/core/handlers.py
+index 0d6d65d..55489f7 100644
+--- a/core/handlers.py
++++ b/core/handlers.py
+@@ -1,7 +1,7 @@
+ from pyrogram import filters
+ from pyrogram.handlers import MessageHandler, CallbackQueryHandler
+ 
+-from bot import Zake, LOGGER
++from core import Zake, LOGGER
+ from modules import *
+ from helpers.filters import CustomFilters
+ 
+diff --git a/core/startup.py b/core/startup.py
+index fb988b5..6814aaa 100644
+--- a/core/startup.py
++++ b/core/startup.py
+@@ -1,4 +1,4 @@
+-from bot import LOGGER, user_data
++from core import LOGGER, user_data
+ from helpers.db import database
+ 
+ 
+diff --git a/helpers/db.py b/helpers/db.py
+index 39955dc..a835ed4 100644
+--- a/helpers/db.py
++++ b/helpers/db.py
+@@ -5,7 +5,7 @@ from pymongo.errors import PyMongoError
+ from pymongo.server_api import ServerApi
+ 
+ from core.config_manager import Config
+-from bot import LOGGER, user_data
++from core import LOGGER, user_data
+ 
+ 
+ class DbManager:
+diff --git a/helpers/filters.py b/helpers/filters.py
+index 07c1fde..46c48ba 100644
+--- a/helpers/filters.py
++++ b/helpers/filters.py
+@@ -2,7 +2,7 @@ from time import time
+ 
+ from pyrogram.filters import create
+ 
+-from bot import auth_chats, user_data
++from core import auth_chats, user_data
+ from core.config_manager import Config
+ 
+ def _source_message(update):
+diff --git a/helpers/xtra.py b/helpers/xtra.py
+index 546a339..bc8baa1 100644
+--- a/helpers/xtra.py
++++ b/helpers/xtra.py
+@@ -26,7 +26,7 @@ from pyrogram.types import (
+     WebAppInfo,
+ )
+ 
+-from bot import Zake, LOGGER, bot_loop, user_data
++from core import Zake, LOGGER, bot_loop, user_data
+ 
+ 
+ URL_SCHEMES = ("http://", "https://", "tg://")
+diff --git a/modules/cmds.py b/modules/cmds.py
+index 06b852b..036756f 100644
+--- a/modules/cmds.py
++++ b/modules/cmds.py
+@@ -10,7 +10,7 @@ from pyrogram.enums import ButtonStyle, ChatType
+ from pyrogram.types import LinkPreviewOptions
+ 
+ from core.config_manager import Config
+-from bot import LOGGER
++from core import LOGGER
+ from helpers.db import database
+ from helpers.xtra import (
+     ButtonMaker,
+@@ -324,7 +324,8 @@ async def restart(_, message):
+             sys.executable,
+             sys.executable,
+             "-B",
+-            "main.py",
++            "-m",
++            "core",
+         )
+ 
+     except Exception as e:
+diff --git a/modules/sudo.py b/modules/sudo.py
+index 189eff2..a442509 100644
+--- a/modules/sudo.py
++++ b/modules/sudo.py
+@@ -10,7 +10,7 @@ from pyrogram.errors import (
+     UserIsBlocked,
+ )
+ 
+-from bot import LOGGER, Zake, user_data
++from core import LOGGER, Zake, user_data
+ from core.config_manager import Config
+ from helpers.db import database
+ from helpers.xtra import (
+diff --git a/render.yaml b/render.yaml
+index 89228a0..71673ac 100644
+--- a/render.yaml
++++ b/render.yaml
+@@ -20,5 +20,5 @@ services:
+         sync: false
+     region: singapore
+     buildCommand: pip install -r requirements.txt
+-    startCommand: python3 main.py
++    startCommand: python3 -m core
+     autoDeployTrigger: "off"
+diff --git a/start.sh b/start.sh
+index 2ecc4df..9d7a105 100644
+--- a/start.sh
++++ b/start.sh
+@@ -1,2 +1,2 @@
+ #!/bin/sh
+-exec python3 -B main.py
++exec python3 -B -m core
