@@ -26,7 +26,7 @@ from pyrogram.types import (
     WebAppInfo,
 )
 
-from bot import Zake, LOGGER, bot_loop, user_data
+from core import Zake, LOGGER, bot_loop, user_data
 
 
 URL_SCHEMES = ("http://", "https://", "tg://")

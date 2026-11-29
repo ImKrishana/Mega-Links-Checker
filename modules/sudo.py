@@ -10,7 +10,7 @@ from pyrogram.errors import (
     UserIsBlocked,
 )
 
-from bot import LOGGER, Zake, user_data
+from core import LOGGER, Zake, user_data
 from core.config_manager import Config
 from helpers.db import database
 from helpers.xtra import (

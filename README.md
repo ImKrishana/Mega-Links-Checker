@@ -49,7 +49,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
 
   4. **Run the bot:**
       ```sh
-      python3 main.py
+      python3 -m core
       ```
 
 </details>

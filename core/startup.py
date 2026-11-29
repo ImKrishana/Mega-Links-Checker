@@ -1,4 +1,4 @@
-from bot import LOGGER, user_data
+from core import LOGGER, user_data
 from helpers.db import database
 
 

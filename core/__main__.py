@@ -3,7 +3,7 @@ from signal import SIGINT, SIGTERM
 
 from pyrogram.types import BotCommand
 
-from bot import Zake, LOGGER, bot_loop
+from core import Zake, LOGGER, bot_loop
 from core.config_manager import Config
 from core.handlers import add_handlers
 from core.startup import load_user_data

@@ -1,7 +1,7 @@
 from pyrogram import filters
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 
-from bot import Zake, LOGGER
+from core import Zake, LOGGER
 from modules import *
 from helpers.filters import CustomFilters
 

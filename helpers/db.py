@@ -5,7 +5,7 @@ from pymongo.errors import PyMongoError
 from pymongo.server_api import ServerApi
 
 from core.config_manager import Config
-from bot import LOGGER, user_data
+from core import LOGGER, user_data
 
 
 class DbManager:

@@ -2,7 +2,7 @@ from time import time
 
 from pyrogram.filters import create
 
-from bot import auth_chats, user_data
+from core import auth_chats, user_data
 from core.config_manager import Config
 
 def _source_message(update):

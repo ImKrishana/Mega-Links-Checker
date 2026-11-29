@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 -B main.py
+exec python3 -B -m core

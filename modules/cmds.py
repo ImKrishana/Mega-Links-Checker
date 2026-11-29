@@ -10,7 +10,7 @@ from pyrogram.enums import ButtonStyle, ChatType
 from pyrogram.types import LinkPreviewOptions
 
 from core.config_manager import Config
-from bot import LOGGER
+from core import LOGGER
 from helpers.db import database
 from helpers.xtra import (
     ButtonMaker,
@@ -324,7 +324,8 @@ async def restart(_, message):
             sys.executable,
             sys.executable,
             "-B",
-            "main.py",
+            "-m",
+            "core",
         )
 
     except Exception as e:
