@@ -1,3 +1,4 @@
 wzgram[fast]==3.1.1
+uvloop
 aiohttp
-pymongo
+pymongo>=4.13

@@ -35,6 +35,21 @@
       "required": false,
       "value": "[]"
     },
+    "UPSTREAM_REPO": {
+      "description": "Repo to pull updates from on start/restart",
+      "required": false,
+      "value": "https://github.com/ImKrishana/Mega-Links-Checker"
+    },
+    "UPSTREAM_BRANCH": {
+      "description": "Branch to pull updates from",
+      "required": false,
+      "value": "main"
+    },
+    "AUTO_UPDATE": {
+      "description": "Set to false to disable auto update on start/restart",
+      "required": false,
+      "value": "true"
+    },
     "PORT": {
       "description": "Web server port",
       "required": false,

@@ -3,15 +3,17 @@ from logging import (
     ERROR,
     INFO,
     WARNING,
-    FileHandler,
     StreamHandler,
     basicConfig,
     getLogger,
 )
+from logging.handlers import RotatingFileHandler
 
-from uvloop import install
 from pyrogram import Client
+from uvloop import install
+
 from core.config_manager import Config
+
 install()
 
 bot_loop = new_event_loop()
@@ -24,7 +26,15 @@ getLogger("aiohttp").setLevel(WARNING)
 basicConfig(
     format="[%(asctime)s] [%(levelname)s] - %(message)s",
     datefmt="%d-%b-%y %I:%M:%S %p",
-    handlers=[FileHandler("log.txt"), StreamHandler()],
+    handlers=[
+        RotatingFileHandler(
+            "log.txt",
+            maxBytes=5 * 1024 * 1024,
+            backupCount=2,
+            encoding="utf-8",
+        ),
+        StreamHandler(),
+    ],
     level=INFO,
 )
 
@@ -39,5 +49,5 @@ Zake = Client(
     api_hash=Config.API_HASH,
     bot_token=Config.BOT_TOKEN,
     workers=50,
-    in_memory=True
+    in_memory=True,
 )

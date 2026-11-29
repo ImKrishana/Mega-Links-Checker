@@ -1,6 +1,17 @@
 import os
 from ast import literal_eval
 from importlib import import_module
+from typing import ClassVar
+
+
+def _int_if_possible(item):
+    if isinstance(item, str):
+        try:
+            return int(item.strip())
+        except ValueError:
+            return item
+
+    return item
 
 
 class Config:
@@ -10,7 +21,7 @@ class Config:
     PORT = 8080
     OWNER_ID = 0
     DATABASE_URL = ""
-    LOG_CHANNEL = []
+    LOG_CHANNEL: ClassVar[list] = []
 
     @classmethod
     def get(cls, key):
@@ -29,8 +40,7 @@ class Config:
         return {
             key: getattr(cls, key)
             for key in cls.__dict__
-            if not key.startswith("__")
-            and not callable(getattr(cls, key))
+            if not key.startswith("__") and not callable(getattr(cls, key))
         }
 
     @classmethod
@@ -92,23 +102,26 @@ class Config:
                 return current
 
         if isinstance(current, list):
-            if isinstance(value, list):
-                return value
+            items = None
 
-            if isinstance(value, str):
+            if isinstance(value, list):
+                items = value
+
+            elif isinstance(value, str):
                 try:
                     parsed = literal_eval(value)
 
                     if isinstance(parsed, list):
-                        return parsed
+                        items = parsed
                 except (ValueError, SyntaxError):
                     pass
 
-                return [
-                    item.strip()
-                    for item in value.split(",")
-                    if item.strip()
-                ]
+                if items is None:
+                    items = [item.strip() for item in value.split(",") if item.strip()]
+
+            if items is not None:
+                # chat IDs like "-100123" must be ints, not usernames
+                return [_int_if_possible(item) for item in items]
 
         if isinstance(current, dict):
             if isinstance(value, dict):

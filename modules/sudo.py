@@ -1,4 +1,4 @@
-from asyncio import sleep
+from asyncio import sleep, to_thread
 from html import escape
 from secrets import token_hex
 from time import time
@@ -10,21 +10,42 @@ from pyrogram.errors import (
     UserIsBlocked,
 )
 
-from bot import LOGGER, Zake, user_data
+from core import LOGGER, Zake, user_data
 from core.config_manager import Config
 from helpers.db import database
 from helpers.xtra import (
+    ButtonMaker,
     delete_message,
     edit_message,
     edit_reply_markup,
+    new_task,
     send_file,
     send_message,
-    ButtonMaker,
-    new_task,
     update_user_ldata,
 )
 
 bc_cache = {}
+
+
+def _is_forwarded(msg):
+    return bool(
+        getattr(msg, "forward_date", None)
+        or getattr(msg, "forward_from", None)
+        or getattr(msg, "forward_from_chat", None)
+        or getattr(msg, "forward_origin", None)
+    )
+
+
+async def _bc_send(rply, uid, forwarded, quietly):
+    if forwarded:
+        return await rply.forward(uid, disable_notification=quietly)
+
+    return await rply.copy(uid, disable_notification=quietly)
+
+
+def _read_log():
+    with open("log.txt", "r") as f:
+        return f.read()
 
 
 def get_readable_time(seconds: int):
@@ -44,7 +65,7 @@ def _parse_time(time_str):
     for suffix, factor in mult.items():
         if time_str.endswith(suffix):
             try:
-                return int(time_str[:-len(suffix)]) * factor
+                return int(time_str[: -len(suffix)]) * factor
             except ValueError:
                 return None
 
@@ -156,10 +177,7 @@ async def unauthorize(_, message):
         chat_id = message.chat.id
 
     if chat_id in user_data and user_data[chat_id].get("AUTH"):
-        if (
-            thread_id
-            and thread_id in user_data[chat_id].get("thread_ids", [])
-        ):
+        if thread_id and thread_id in user_data[chat_id].get("thread_ids", []):
             user_data[chat_id]["thread_ids"].remove(thread_id)
 
             if not user_data[chat_id].get("thread_ids"):
@@ -206,8 +224,7 @@ async def add_blacklist(_, message):
 
     if id_ is None and message.reply_to_message:
         id_ = (
-            message.reply_to_message.from_user
-            or message.reply_to_message.sender_chat
+            message.reply_to_message.from_user or message.reply_to_message.sender_chat
         ).id
 
     if id_ is None:
@@ -224,13 +241,9 @@ async def add_blacklist(_, message):
 
         return await send_message(message, help_msg)
 
-    if id_ in user_data and _get_blacklist_info(
-        user_data[id_].get("BLACKLIST")
-    )[0]:
+    if id_ in user_data and _get_blacklist_info(user_data[id_].get("BLACKLIST"))[0]:
         return await send_message(
-            message,
-            f"<b>Uѕᴇʀ Aʟʀᴇᴀᴅʏ Bʟᴀᴄᴋʟɪsᴛᴇᴅ!</b>\n"
-            f"<code>{id_}</code>"
+            message, f"<b>Uѕᴇʀ Aʟʀᴇᴀᴅʏ Bʟᴀᴄᴋʟɪsᴛᴇᴅ!</b>\n<code>{id_}</code>"
         )
 
     if time_str:
@@ -241,17 +254,13 @@ async def add_blacklist(_, message):
                 message,
                 "<b>Iɴᴠᴀʟɪᴅ Tɪᴍᴇ Fᴏʀᴍᴀᴛ!</b>\n"
                 "Uѕᴇ <code>1d</code>, <code>2h</code>, "
-                "ᴏʀ <code>30m</code>."
+                "ᴏʀ <code>30m</code>.",
             )
 
         bl_value = time() + seconds
         remaining = _format_remaining(seconds)
 
-        update_user_ldata(
-            id_,
-            "BLACKLIST",
-            bl_value
-        )
+        update_user_ldata(id_, "BLACKLIST", bl_value)
 
         await database.update_user_data(id_)
 
@@ -264,11 +273,7 @@ async def add_blacklist(_, message):
         )
 
     else:
-        update_user_ldata(
-            id_,
-            "BLACKLIST",
-            True
-        )
+        update_user_ldata(id_, "BLACKLIST", True)
 
         await database.update_user_data(id_)
 
@@ -296,31 +301,23 @@ async def remove_blacklist(_, message):
 
     if id_ is None and message.reply_to_message:
         id_ = (
-            message.reply_to_message.from_user
-            or message.reply_to_message.sender_chat
+            message.reply_to_message.from_user or message.reply_to_message.sender_chat
         ).id
 
     if id_ is None:
         return await send_message(
-            message,
-            "<b>Gɪᴠᴇ Uѕᴇʀ ID ᴏʀ Rᴇᴘʟʏ Tᴏ Tʜᴇ Uѕᴇʀ's Mᴇssᴀɢᴇ</b>"
+            message, "<b>Gɪᴠᴇ Uѕᴇʀ ID ᴏʀ Rᴇᴘʟʏ Tᴏ Tʜᴇ Uѕᴇʀ's Mᴇssᴀɢᴇ</b>"
         )
 
     bl_value = user_data.get(id_, {}).get("BLACKLIST")
-    is_bl, remaining = _get_blacklist_info(bl_value)
+    is_bl, _remaining = _get_blacklist_info(bl_value)
 
     if not is_bl:
         return await send_message(
-            message,
-            f"<b>Uѕᴇʀ Aʟʀᴇᴀᴅʏ Fʀᴇᴇ</b>\n"
-            f"<code>{id_}</code>"
+            message, f"<b>Uѕᴇʀ Aʟʀᴇᴀᴅʏ Fʀᴇᴇ</b>\n<code>{id_}</code>"
         )
 
-    update_user_ldata(
-        id_,
-        "BLACKLIST",
-        False
-    )
+    update_user_ldata(id_, "BLACKLIST", False)
 
     await database.update_user_data(id_)
 
@@ -330,17 +327,20 @@ async def remove_blacklist(_, message):
             "<b>Bʟᴀᴄᴋʟɪsᴛ Rᴇᴍᴏᴠᴇᴅ</b>\n\n"
             f"<b>Uѕᴇʀ:</b> <code>{id_}</code>\n"
             "<b>Sᴛᴀᴛᴜs:</b> <i>Uѕᴇʀ Sᴇᴛ Fʀᴇᴇ</i>"
-        )
+        ),
     )
 
 
-@new_task
 async def black_listed(_, message):
-    await send_message(
-        message,
-        "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n"
-        "<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
-    )
+    # Registered in group=-1. Not wrapped in new_task: stop_propagation()
+    # must be raised inside the handler itself to block later groups.
+    # Only commands get a reply; everything else is ignored silently.
+    if (message.text or "").startswith("/"):
+        await send_message(
+            message, "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
+        )
+
+    message.stop_propagation()
 
 
 @new_task
@@ -349,22 +349,11 @@ async def log(_, message):
 
     buttons = ButtonMaker()
 
-    buttons.data_button(
-        "Lᴏɢ Dɪsᴘ",
-        f"log {uid} disp"
-    )
+    buttons.data_button("Lᴏɢ Dɪsᴘ", f"log {uid} disp")
 
-    buttons.data_button(
-        "Cʟᴏsᴇ",
-        f"log {uid} close",
-        style=ButtonStyle.DANGER
-    )
+    buttons.data_button("Cʟᴏsᴇ", f"log {uid} close", style=ButtonStyle.DANGER)
 
-    await send_file(
-        message,
-        "log.txt",
-        buttons=buttons.build_menu(2)
-    )
+    await send_file(message, "log.txt", buttons=buttons.build_menu(2))
 
 
 @new_task
@@ -374,26 +363,19 @@ async def log_cb(_, query):
     user_id = query.from_user.id
 
     if user_id != int(data[1]):
-        await query.answer(
-            "Nᴏᴛ Yᴏᴜʀs!",
-            show_alert=True
-        )
+        await query.answer("Nᴏᴛ Yᴏᴜʀs!", show_alert=True)
         return
 
     if data[2] == "close":
         await query.answer()
 
-        await delete_message(
-            message,
-            message.reply_to_message
-        )
+        await delete_message(message, message.reply_to_message)
 
     elif data[2] == "disp":
         await query.answer("Fᴇᴛᴄʜɪɴɢ Lᴏɢ...")
 
         try:
-            with open("log.txt", "r") as f:
-                content = f.read()
+            content = await to_thread(_read_log)
 
             def parse(line):
                 parts = line.split("] [", 1)
@@ -423,27 +405,15 @@ async def log_cb(_, query):
             buttons = ButtonMaker()
 
             buttons.data_button(
-                "Cʟᴏsᴇ",
-                f"log {user_id} close",
-                style=ButtonStyle.DANGER
+                "Cʟᴏsᴇ", f"log {user_id} close", style=ButtonStyle.DANGER
             )
 
-            await send_message(
-                message,
-                text,
-                buttons.build_menu(1)
-            )
+            await send_message(message, text, buttons.build_menu(1))
 
-            await edit_reply_markup(
-                message,
-                None
-            )
+            await edit_reply_markup(message, None)
 
-        except Exception as e:
-            LOGGER.error(
-                f"TG Log Display : {e}",
-                exc_info=True
-            )
+        except Exception as e:  # noqa: BLE001
+            LOGGER.error(f"TG Log Display : {e}", exc_info=True)
 
 
 async def delete_broadcast(bc_id, message):
@@ -451,23 +421,23 @@ async def delete_broadcast(bc_id, message):
         return await send_message(message, "Iɴᴠᴀʟɪᴅ Bʀᴏᴀᴅᴄᴀsᴛ ID!")
 
     temp_wait = await send_message(
-        message,
-        "<i>Dᴇʟᴇᴛɪɴɢ Tʜᴇ Bʀᴏᴀᴅᴄᴀsᴛᴇᴅ Mᴇssᴀɢᴇ! Pʟᴇᴀsᴇ Wᴀɪᴛ ...</i>"
+        message, "<i>Dᴇʟᴇᴛɪɴɢ Tʜᴇ Bʀᴏᴀᴅᴄᴀsᴛᴇᴅ Mᴇssᴀɢᴇ! Pʟᴇᴀsᴇ Wᴀɪᴛ ...</i>"
     )
     total, success, failed = 0, 0, 0
     msgs = bc_cache.get(bc_id, [])
     for uid, msg_id in msgs:
         try:
-            await (await Zake.get_messages(uid, msg_id)).delete()
+            try:
+                await Zake.delete_messages(uid, msg_id)
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                await Zake.delete_messages(uid, msg_id)
             success += 1
-        except FloodWait as e:
-            await sleep(e.value)
-            await (await Zake.get_messages(uid, msg_id)).delete()
-            success += 1
-        except Exception as e:
-            print(f"Error deleting message for user {uid}: {e}")
+        except Exception as e:  # noqa: BLE001
+            LOGGER.warning(f"Error deleting message for user {uid}: {e}")
             failed += 1
         total += 1
+        await sleep(0.05)
     return await edit_message(
         temp_wait,
         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Dᴇʟᴇᴛᴇᴅ Sᴛᴀᴛs :</i></b>
@@ -485,37 +455,38 @@ async def edit_broadcast(bc_id, message, rply):
         return await send_message(message, "Iɴᴠᴀʟɪᴅ Bʀᴏᴀᴅᴄᴀsᴛ ID!")
 
     temp_wait = await send_message(
-        message,
-        "<i>Eᴅɪᴛɪɴɢ Tʜᴇ Bʀᴏᴀᴅᴄᴀsᴛᴇᴅ Mᴇssᴀɢᴇ! Pʟᴇᴀsᴇ Wᴀɪᴛ ...</i>"
+        message, "<i>Eᴅɪᴛɪɴɢ Tʜᴇ Bʀᴏᴀᴅᴄᴀsᴛᴇᴅ Mᴇssᴀɢᴇ! Pʟᴇᴀsᴇ Wᴀɪᴛ ...</i>"
     )
     total, success, failed = 0, 0, 0
     for uid, msg_id in bc_cache[bc_id]:
-        msg = await Zake.get_messages(uid, msg_id)
-        if hasattr(msg, "forward_from"):
-            return await edit_message(
-                temp_wait,
-                "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
-            )
         try:
-            await msg.edit(
-                text=rply.text,
-                entities=rply.entities,
-                reply_markup=rply.reply_markup,
-            )
-            await sleep(0.3)
+            msg = await Zake.get_messages(uid, msg_id)
+
+            if _is_forwarded(msg):
+                return await edit_message(
+                    temp_wait,
+                    "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
+                )
+
+            try:
+                await msg.edit(
+                    text=rply.text,
+                    entities=rply.entities,
+                    reply_markup=rply.reply_markup,
+                )
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                await msg.edit(
+                    text=rply.text,
+                    entities=rply.entities,
+                    reply_markup=rply.reply_markup,
+                )
             success += 1
-        except FloodWait as e:
-            await sleep(e.value)
-            await msg.edit(
-                text=rply.text,
-                entities=rply.entities,
-                reply_markup=rply.reply_markup,
-            )
-            success += 1
-        except Exception as e:
-            print(f"Error editing message for user {uid}: {e}")
+        except Exception as e:  # noqa: BLE001
+            LOGGER.warning(f"Error editing message for user {uid}: {e}")
             failed += 1
         total += 1
+        await sleep(0.3)
     return await edit_message(
         temp_wait,
         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Eᴅɪᴛᴇᴅ Sᴛᴀᴛs :</i></b>
@@ -594,22 +565,14 @@ async def broadcast(_, message):
     bc_hash, bc_msgs = token_hex(5), []
     pls_wait = await send_message(message, status.format(t=0, s=0, b=0, d=0, u=0))
     t, s, b, d, u = 0, 0, 0, 0, 0
-    for uid in await database.get_pm_uids():
+    for uid in await database.get_pm_uids() or []:
         bc_msg = None
         try:
-            bc_msg = (
-                await rply.forward(uid, disable_notification=quietly)
-                if forwarded
-                else await rply.copy(uid, disable_notification=quietly)
-            )
-            s += 1
-        except FloodWait as e:
-            await sleep(e.value * 1.1)
-            bc_msg = (
-                await rply.forward(uid, disable_notification=quietly)
-                if forwarded
-                else await rply.copy(uid, disable_notification=quietly)
-            )
+            try:
+                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
             s += 1
         except UserIsBlocked:
             await database.rm_pm_user(uid)
@@ -617,12 +580,13 @@ async def broadcast(_, message):
         except InputUserDeactivated:
             await database.rm_pm_user(uid)
             d += 1
-        except Exception as e:
-            print(f"Error broadcasting message to user {uid}: {e}")
+        except Exception as e:  # noqa: BLE001
+            LOGGER.warning(f"Error broadcasting message to user {uid}: {e}")
             u += 1
         if bc_msg:
             bc_msgs.append((uid, bc_msg.id))
         t += 1
+        await sleep(0.05)
         if (time() - updater) > 10:
             await edit_message(pls_wait, status.format(t=t, s=s, b=b, d=d, u=u))
             updater = time()

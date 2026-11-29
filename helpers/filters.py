@@ -2,11 +2,16 @@ from time import time
 
 from pyrogram.filters import create
 
-from bot import auth_chats, user_data
+from core import auth_chats, user_data
 from core.config_manager import Config
+
 
 def _source_message(update):
     return getattr(update, "message", None) or update
+
+
+def _sender(update):
+    return getattr(update, "from_user", None) or getattr(update, "sender_chat", None)
 
 
 def _chat_context(update):
@@ -26,15 +31,23 @@ def _chat_context(update):
 
 
 class CustomFilters:
-
     async def owner_filter(self, _, update):
-        user = update.from_user or update.sender_chat
+        user = _sender(update)
+
+        if user is None:
+            return False
+
         return user.id == Config.OWNER_ID
 
     owner = create(owner_filter)
 
     async def authorized_user(self, _, update):
-        uid = (update.from_user or update.sender_chat).id
+        user = _sender(update)
+
+        if user is None:
+            return False
+
+        uid = user.id
         chat_id, thread_id = _chat_context(update)
 
         return bool(
@@ -71,7 +84,12 @@ class CustomFilters:
     authorized = create(authorized_user)
 
     async def blacklisted_user(self, _, update):
-        uid = (update.from_user or update.sender_chat).id
+        user = _sender(update)
+
+        if user is None:
+            return False
+
+        uid = user.id
 
         if uid not in user_data:
             return False

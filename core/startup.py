@@ -1,4 +1,4 @@
-from bot import LOGGER, user_data
+from core import LOGGER, user_data
 from helpers.db import database
 
 
@@ -27,8 +27,5 @@ async def load_user_data():
 
         LOGGER.info(f"Users Data imported from MongoDB: {count}")
 
-    except Exception as e:
-        LOGGER.error(
-            f"Error loading users data from MongoDB: {e}",
-            exc_info=True
-        )
+    except Exception as e:  # noqa: BLE001
+        LOGGER.error(f"Error loading users data from MongoDB: {e}", exc_info=True)

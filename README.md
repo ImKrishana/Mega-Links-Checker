@@ -49,7 +49,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
 
   4. **Run the bot:**
       ```sh
-      python3 main.py
+      python3 -m core
       ```
 
 </details>
@@ -117,7 +117,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
    API_HASH = "your_telegram_api_hash"
    DATABASE_URL = "your_mongodb_url"
    OWNER_ID = 123456789
-   LOG_CHANNEL [-100xxxxxxxx]
+   LOG_CHANNEL = [-100xxxxxxxx]
    ```
 
 4. **Commit Changes**
@@ -168,6 +168,9 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
 | `DATABASE_URL` | **Yes** | MongoDB connection URL used for storing bot data |
 | `LOG_CHANNEL` | No | Optional: Channel ID for logging mega links (format: `-100xxxxxxxxxx`) |
 | `PORT` | No | Port used by the web server (default: `8080`) |
+| `UPSTREAM_REPO` | No | Repo the bot pulls updates from on start/restart (default: this repo). Set it to your fork if you customize the code |
+| `UPSTREAM_BRANCH` | No | Branch to pull from (default: `main`) |
+| `AUTO_UPDATE` | No | `true` (default) / `false`. Set `false` to disable auto update |
 
 </details>
 
@@ -236,10 +239,7 @@ Unauthorizes the current chat.
 
 **Example:**
 ```python
-MessageHandler(
-    your_command,
-    filters.command("your_command") & CustomFilters.authorized
-)
+MessageHandler(your_command, filters.command("your_command") & CustomFilters.authorized)
 ```
 
 This allows the command only for authorized users/chats.

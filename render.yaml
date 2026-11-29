@@ -20,5 +20,5 @@ services:
         sync: false
     region: singapore
     buildCommand: pip install -r requirements.txt
-    startCommand: python3 main.py
+    startCommand: sh start.sh
     autoDeployTrigger: "off"
