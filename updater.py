@@ -1,5 +1,6 @@
 import logging
-from os import environ, path as ospath
+from os import environ
+from os import path as ospath
 from subprocess import run
 
 logging.basicConfig(

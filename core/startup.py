@@ -28,7 +28,4 @@ async def load_user_data():
         LOGGER.info(f"Users Data imported from MongoDB: {count}")
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            f"Error loading users data from MongoDB: {e}",
-            exc_info=True
-        )
+        LOGGER.error(f"Error loading users data from MongoDB: {e}", exc_info=True)

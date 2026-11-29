@@ -2,32 +2,31 @@ import re
 from asyncio import gather, sleep
 from functools import wraps
 
-from pyrogram.types import Message, ReplyParameters
-from pyrogram.enums import ParseMode, ButtonStyle
+from pyrogram.enums import ButtonStyle, ParseMode
 from pyrogram.errors import (
+    EntityBoundsInvalid,
     FloodWait,
-    MessageNotModified,
-    MessageEmpty,
-    MessageTooLong,
+    MediaCaptionTooLong,
+    MediaEmpty,
     MessageDeleteForbidden,
-    ReplyMarkupInvalid,
+    MessageEmpty,
+    MessageNotModified,
+    MessageTooLong,
+    PeerIdInvalid,
     PhotoInvalidDimensions,
+    ReplyMarkupInvalid,
     WebpageCurlFailed,
     WebpageMediaEmpty,
-    MediaEmpty,
-    MediaCaptionTooLong,
-    EntityBoundsInvalid,
-    PeerIdInvalid,
 )
-
 from pyrogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    Message,
+    ReplyParameters,
     WebAppInfo,
 )
 
-from core import Zake, LOGGER, bot_loop, user_data
-
+from core import LOGGER, Zake, bot_loop, user_data
 
 URL_SCHEMES = ("http://", "https://", "tg://")
 MAX_MESSAGE_LEN = 4096
@@ -98,63 +97,33 @@ class ButtonMaker:
         safe = valid_url(link)
 
         if not safe:
-            LOGGER.warning(
-                f"dropping button {key!r} with unusable url {link!r}"
-            )
+            LOGGER.warning(f"dropping button {key!r} with unusable url {link!r}")
             return
 
-        self.buttons[
-            position if position in self.buttons else "default"
-        ].append(
-            InlineKeyboardButton(
-                text=key,
-                url=safe,
-                style=_btn_style(style)
-            )
+        self.buttons[position if position in self.buttons else "default"].append(
+            InlineKeyboardButton(text=key, url=safe, style=_btn_style(style))
         )
 
     def web_app_button(self, key, link, position=None, style=None):
-        self.buttons[
-            position if position in self.buttons else "default"
-        ].append(
+        self.buttons[position if position in self.buttons else "default"].append(
             InlineKeyboardButton(
-                text=key,
-                web_app=WebAppInfo(url=link),
-                style=_btn_style(style)
+                text=key, web_app=WebAppInfo(url=link), style=_btn_style(style)
             )
         )
 
     def data_button(self, key, data, position=None, style=None):
-        self.buttons[
-            position if position in self.buttons else "default"
-        ].append(
-            InlineKeyboardButton(
-                text=key,
-                callback_data=data,
-                style=_btn_style(style)
-            )
+        self.buttons[position if position in self.buttons else "default"].append(
+            InlineKeyboardButton(text=key, callback_data=data, style=_btn_style(style))
         )
 
-    def build_menu(
-        self,
-        b_cols=1,
-        h_cols=8,
-        fb_cols=2,
-        lb_cols=2,
-        f_cols=8
-    ):
+    def build_menu(self, b_cols=1, h_cols=8, fb_cols=2, lb_cols=2, f_cols=8):
         def chunk(lst, n):
-            return [
-                lst[i : i + n]
-                for i in range(0, len(lst), n)
-            ]
+            return [lst[i : i + n] for i in range(0, len(lst), n)]
 
         menu = chunk(self.buttons["default"], b_cols)
 
         menu = (
-            chunk(self.buttons["header"], h_cols)
-            if self.buttons["header"]
-            else []
+            chunk(self.buttons["header"], h_cols) if self.buttons["header"] else []
         ) + menu
 
         for key, cols in (
@@ -173,19 +142,12 @@ class ButtonMaker:
 
 
 async def delete_message(*args):
-    tasks = [
-        msg.delete()
-        for msg in args
-        if isinstance(msg, Message)
-    ]
+    tasks = [msg.delete() for msg in args if isinstance(msg, Message)]
 
     if not tasks:
         return
 
-    results = await gather(
-        *tasks,
-        return_exceptions=True
-    )
+    results = await gather(*tasks, return_exceptions=True)
 
     for result in results:
         if isinstance(result, MessageDeleteForbidden):
@@ -194,14 +156,7 @@ async def delete_message(*args):
             LOGGER.error(result)
 
 
-async def send_message(
-    message,
-    text,
-    buttons=None,
-    block=True,
-    photo=None,
-    **kwargs
-):
+async def send_message(message, text, buttons=None, block=True, photo=None, **kwargs):
     try:
         if photo:
             try:
@@ -209,9 +164,7 @@ async def send_message(
                     return await message.reply_photo(
                         photo=photo,
                         caption=text,
-                        reply_parameters=ReplyParameters(
-                            message_id=message.id
-                        ),
+                        reply_parameters=ReplyParameters(message_id=message.id),
                         reply_markup=buttons,
                         disable_notification=True,
                         **kwargs,
@@ -235,22 +188,12 @@ async def send_message(
                 await sleep(f.value * 1.2)
 
                 return await send_message(
-                    message,
-                    text,
-                    buttons,
-                    block,
-                    photo,
-                    **kwargs
+                    message, text, buttons, block, photo, **kwargs
                 )
 
             except MediaCaptionTooLong:
                 return await send_message(
-                    message,
-                    text[:1024],
-                    buttons,
-                    block,
-                    photo,
-                    **kwargs
+                    message, text[:1024], buttons, block, photo, **kwargs
                 )
 
             except (
@@ -259,25 +202,17 @@ async def send_message(
                 WebpageMediaEmpty,
                 MediaEmpty,
             ):
-                LOGGER.error(
-                    "Error while sending photo",
-                    exc_info=True
-                )
+                LOGGER.error("Error while sending photo", exc_info=True)
                 return
 
             except Exception:  # noqa: BLE001
-                LOGGER.error(
-                    "Error while sending photo",
-                    exc_info=True
-                )
+                LOGGER.error("Error while sending photo", exc_info=True)
                 return
 
         if isinstance(message, Message):
             return await message.reply(
                 text=text,
-                reply_parameters=ReplyParameters(
-                    message_id=message.id
-                ),
+                reply_parameters=ReplyParameters(message_id=message.id),
                 disable_web_page_preview=kwargs.pop("disable_web_page_preview", True),
                 disable_notification=True,
                 reply_markup=buttons,
@@ -301,26 +236,12 @@ async def send_message(
 
         await sleep(f.value * 1.2)
 
-        return await send_message(
-            message,
-            text,
-            buttons,
-            block,
-            photo,
-            **kwargs
-        )
+        return await send_message(message, text, buttons, block, photo, **kwargs)
 
     except ReplyMarkupInvalid as rmi:
         LOGGER.warning(str(rmi))
 
-        return await send_message(
-            message,
-            text,
-            None,
-            block,
-            photo,
-            **kwargs
-        )
+        return await send_message(message, text, None, block, photo, **kwargs)
 
     except MessageTooLong:
         if len(text) <= MAX_MESSAGE_LEN:
@@ -333,7 +254,7 @@ async def send_message(
             buttons,
             block,
             photo,
-            **kwargs
+            **kwargs,
         )
 
     except (MessageEmpty, EntityBoundsInvalid):
@@ -344,32 +265,22 @@ async def send_message(
             block,
             photo,
             parse_mode=ParseMode.DISABLED,
-            **kwargs
+            **kwargs,
         )
 
     except PeerIdInvalid:
-        LOGGER.warning(
-            f"PeerIdInvalid {type(message)} - {message}"
-        )
+        LOGGER.warning(f"PeerIdInvalid {type(message)} - {message}")
         return
 
     except ConnectionError:
         return
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            str(e),
-            exc_info=True
-        )
+        LOGGER.error(str(e), exc_info=True)
         return str(e)
 
 
-async def edit_message(
-    message,
-    text,
-    buttons=None,
-    block=True
-):
+async def edit_message(message, text, buttons=None, block=True):
     try:
         if not isinstance(text, str):
             return await Zake.edit_message_text(
@@ -381,10 +292,7 @@ async def edit_message(
             )
 
         if message.media:
-            return await message.edit_caption(
-                caption=text,
-                reply_markup=buttons
-            )
+            return await message.edit_caption(caption=text, reply_markup=buttons)
 
         return await message.edit(
             text=text,
@@ -401,21 +309,13 @@ async def edit_message(
             return
 
         return await edit_message(
-            message,
-            truncate_html(text, MAX_MESSAGE_LEN),
-            buttons,
-            block
+            message, truncate_html(text, MAX_MESSAGE_LEN), buttons, block
         )
 
     except ReplyMarkupInvalid as rmi:
         LOGGER.warning(str(rmi))
 
-        return await edit_message(
-            message,
-            text,
-            None,
-            block
-        )
+        return await edit_message(message, text, None, block)
 
     except FloodWait as f:
         LOGGER.warning(str(f))
@@ -425,29 +325,19 @@ async def edit_message(
 
         await sleep(f.value * 1.2)
 
-        return await edit_message(
-            message,
-            text,
-            buttons,
-            block
-        )
+        return await edit_message(message, text, buttons, block)
 
     except OSError:
         return
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            str(e),
-            exc_info=True
-        )
+        LOGGER.error(str(e), exc_info=True)
         return str(e)
 
 
 async def edit_reply_markup(message, buttons):
     try:
-        return await message.edit_reply_markup(
-            reply_markup=buttons
-        )
+        return await message.edit_reply_markup(reply_markup=buttons)
 
     except MessageNotModified:
         pass
@@ -457,35 +347,22 @@ async def edit_reply_markup(message, buttons):
 
         await sleep(f.value * 1.2)
 
-        return await edit_reply_markup(
-            message,
-            buttons
-        )
+        return await edit_reply_markup(message, buttons)
 
     except OSError:
         return
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            str(e),
-            exc_info=True
-        )
+        LOGGER.error(str(e), exc_info=True)
         return str(e)
 
 
-async def send_file(
-    message,
-    file,
-    caption="",
-    buttons=None
-):
+async def send_file(message, file, caption="", buttons=None):
     try:
         if isinstance(message, Message):
             return await message.reply_document(
                 document=file,
-                reply_parameters=ReplyParameters(
-                    message_id=message.id
-                ),
+                reply_parameters=ReplyParameters(message_id=message.id),
                 caption=caption,
                 disable_notification=True,
                 reply_markup=buttons,
@@ -504,21 +381,13 @@ async def send_file(
 
         await sleep(f.value * 1.2)
 
-        return await send_file(
-            message,
-            file,
-            caption,
-            buttons
-        )
+        return await send_file(message, file, caption, buttons)
 
     except ConnectionError:
         return
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            str(e),
-            exc_info=True
-        )
+        LOGGER.error(str(e), exc_info=True)
         return str(e)
 
 
@@ -534,10 +403,7 @@ def new_task(func):
             try:
                 return await func(*args, **kwargs)
             except Exception as e:  # noqa: BLE001
-                LOGGER.error(
-                    f"Task {func.__name__} failed: {e}",
-                    exc_info=True
-                )
+                LOGGER.error(f"Task {func.__name__} failed: {e}", exc_info=True)
 
         task = bot_loop.create_task(runner())
         # keep a strong reference so the task is not garbage collected

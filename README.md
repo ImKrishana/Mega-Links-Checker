@@ -248,10 +248,7 @@ Unauthorizes the current chat.
 
 **Example:**
 ```python
-MessageHandler(
-    your_command,
-    filters.command("your_command") & CustomFilters.authorized
-)
+MessageHandler(your_command, filters.command("your_command") & CustomFilters.authorized)
 ```
 
 This allows the command only for authorized users/chats.

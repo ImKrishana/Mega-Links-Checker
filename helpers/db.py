@@ -4,8 +4,8 @@ from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 from pymongo.server_api import ServerApi
 
-from core.config_manager import Config
 from core import LOGGER, user_data
+from core.config_manager import Config
 
 
 class DbManager:
@@ -27,8 +27,7 @@ class DbManager:
                 await self._conn.close()
 
             self._conn = AsyncMongoClient(
-                Config.DATABASE_URL,
-                server_api=ServerApi("1")
+                Config.DATABASE_URL, server_api=ServerApi("1")
             )
             self.db = self._conn.thezake
             self._return = False
@@ -52,9 +51,7 @@ class DbManager:
             return
 
         res = await self.db.pm_users.update_one(
-            {"_id": user_id},
-            {"$setOnInsert": {"added_at": time()}},
-            upsert=True
+            {"_id": user_id}, {"$setOnInsert": {"added_at": time()}}, upsert=True
         )
 
         if res.upserted_id is not None:
@@ -81,11 +78,7 @@ class DbManager:
         if not data:
             return
 
-        await self.db.users.update_one(
-            {"_id": user_id},
-            {"$set": data},
-            upsert=True
-        )
+        await self.db.users.update_one({"_id": user_id}, {"$set": data}, upsert=True)
 
 
 database = DbManager()

@@ -9,9 +9,11 @@ from logging import (
 )
 from logging.handlers import RotatingFileHandler
 
-from uvloop import install
 from pyrogram import Client
+from uvloop import install
+
 from core.config_manager import Config
+
 install()
 
 bot_loop = new_event_loop()
@@ -47,5 +49,5 @@ Zake = Client(
     api_hash=Config.API_HASH,
     bot_token=Config.BOT_TOKEN,
     workers=50,
-    in_memory=True
+    in_memory=True,
 )

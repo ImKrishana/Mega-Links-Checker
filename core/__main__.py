@@ -4,7 +4,7 @@ from signal import SIGINT, SIGTERM
 
 from pyrogram.types import BotCommand
 
-from core import Zake, LOGGER, bot_loop
+from core import LOGGER, Zake, bot_loop
 from core.config_manager import Config
 from core.handlers import add_handlers
 from core.startup import load_user_data
@@ -24,9 +24,7 @@ async def restart():
 
         try:
             await Zake.edit_message_text(
-                chat_id=chat_id,
-                message_id=msg_id,
-                text="<b><i>Restarted !</i></b>"
+                chat_id=chat_id, message_id=msg_id, text="<b><i>Restarted !</i></b>"
             )
         except Exception as e:  # noqa: BLE001
             LOGGER.error(f"Restarting ERROR - {e}")
@@ -69,7 +67,21 @@ try:
     LOGGER.info(f"Wserver started - {Config.PORT}")
     bot_loop.run_until_complete(Zake.start())
     LOGGER.info(f"TheZake Client Started - @{Zake.me.username}")
-    bot_loop.run_until_complete(Zake.set_bot_commands([BotCommand("start", "Start the bot"), BotCommand("ping", "Check bot ping"), BotCommand("broadcast", "Broadcast message"), BotCommand("authorize", "Authorize chat"), BotCommand("unauthorize", "Unauthorize chat"), BotCommand("blacklist", "Blacklist user"), BotCommand("unblacklist", "Remove blacklist"), BotCommand("log", "Get bot logs"), BotCommand("restart", "Restart bot")]))
+    bot_loop.run_until_complete(
+        Zake.set_bot_commands(
+            [
+                BotCommand("start", "Start the bot"),
+                BotCommand("ping", "Check bot ping"),
+                BotCommand("broadcast", "Broadcast message"),
+                BotCommand("authorize", "Authorize chat"),
+                BotCommand("unauthorize", "Unauthorize chat"),
+                BotCommand("blacklist", "Blacklist user"),
+                BotCommand("unblacklist", "Remove blacklist"),
+                BotCommand("log", "Get bot logs"),
+                BotCommand("restart", "Restart bot"),
+            ]
+        )
+    )
     bot_loop.run_until_complete(restart())
     bot_loop.run_forever()
 

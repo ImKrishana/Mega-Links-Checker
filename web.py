@@ -2,10 +2,7 @@ from aiohttp import web
 
 
 async def health(request):
-    return web.json_response({
-        "status": "ok",
-        "service": "thezake"
-    })
+    return web.json_response({"status": "ok", "service": "thezake"})
 
 
 async def home(request):

@@ -40,8 +40,7 @@ class Config:
         return {
             key: getattr(cls, key)
             for key in cls.__dict__
-            if not key.startswith("__")
-            and not callable(getattr(cls, key))
+            if not key.startswith("__") and not callable(getattr(cls, key))
         }
 
     @classmethod
@@ -118,11 +117,7 @@ class Config:
                     pass
 
                 if items is None:
-                    items = [
-                        item.strip()
-                        for item in value.split(",")
-                        if item.strip()
-                    ]
+                    items = [item.strip() for item in value.split(",") if item.strip()]
 
             if items is not None:
                 # chat IDs like "-100123" must be ints, not usernames

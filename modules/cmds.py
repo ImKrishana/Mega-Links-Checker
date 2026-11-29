@@ -4,15 +4,14 @@ import os
 import re
 import sys
 from time import monotonic
-import aiohttp
 
+import aiohttp
 from pyrogram.enums import ButtonStyle, ChatType
 from pyrogram.types import LinkPreviewOptions
 
-from core.config_manager import Config
 from core import LOGGER
+from core.config_manager import Config
 from helpers.db import database
-from updater import update_repo
 from helpers.xtra import (
     ButtonMaker,
     edit_message,
@@ -20,17 +19,11 @@ from helpers.xtra import (
     send_message,
     truncate_html,
 )
+from updater import update_repo
 
-WELCOME = (
-    "<b>Hᴇʟʟᴏ!</b>\n\n"
-    "Sᴇɴᴅ Mᴇ Aɴʏ <b>MEGA Lɪɴᴋ</b> "
-    "ᴀɴᴅ I'ʟʟ Cʜᴇᴄᴋ Iᴛ Fᴏʀ Yᴏᴜ."
-)
+WELCOME = "<b>Hᴇʟʟᴏ!</b>\n\nSᴇɴᴅ Mᴇ Aɴʏ <b>MEGA Lɪɴᴋ</b> ᴀɴᴅ I'ʟʟ Cʜᴇᴄᴋ Iᴛ Fᴏʀ Yᴏᴜ."
 
-IMG = (
-    "https://i.ibb.co/xK56gh8W/"
-    "photo-2025-11-14-13-10-23-7572567765697953804.jpg"
-)
+IMG = "https://i.ibb.co/xK56gh8W/photo-2025-11-14-13-10-23-7572567765697953804.jpg"
 
 CHECK_FORMAT = (
     "<blockquote><b>Nᴀᴍᴇ: {name}</b></blockquote>\n"
@@ -126,10 +119,7 @@ async def send_log(client, sender, links, results):
         return
 
     try:
-        LOGGER.info(
-            f"Sending MEGA log - Links: {len(links)} | "
-            f"Valid: {len(results)}"
-        )
+        LOGGER.info(f"Sending MEGA log - Links: {len(links)} | Valid: {len(results)}")
 
         if sender is None:
             name, uid = "Unknown", 0
@@ -146,8 +136,7 @@ async def send_log(client, sender, links, results):
             f"<b>Uѕᴇʀ:</b> {name}\n"
             f"<b>Uѕᴇʀ ID:</b> <code>{uid}</code>\n"
             f"<b>Lɪɴᴋs:</b> <code>{len(links)}</code>\n"
-            f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n"
-            + "\n\n".join(results)
+            f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n" + "\n\n".join(results)
         )
 
         await client.send_message(
@@ -159,18 +148,13 @@ async def send_log(client, sender, links, results):
         LOGGER.info("MEGA log sent")
 
     except Exception as e:  # noqa: BLE001
-        LOGGER.error(
-            f"MEGA log error - {e}",
-            exc_info=True
-        )
+        LOGGER.error(f"MEGA log error - {e}", exc_info=True)
 
 
 async def auto_check_mega(client, message):
     text = message.text or message.caption or ""
 
-    all_links = list(dict.fromkeys(
-        re.findall(LINK_REGEX, text)
-    ))
+    all_links = list(dict.fromkeys(re.findall(LINK_REGEX, text)))
 
     if not all_links:
         return
@@ -181,15 +165,9 @@ async def auto_check_mega(client, message):
     sender = get_sender(message)
     sender_id = sender.id if sender else 0
 
-    LOGGER.info(
-        f"MEGA check started - User: {sender_id} | "
-        f"Links: {len(links)}"
-    )
+    LOGGER.info(f"MEGA check started - User: {sender_id} | Links: {len(links)}")
 
-    wait = await send_message(
-        message,
-        f"<i>Cʜᴇᴄᴋɪɴɢ {len(links)} MEGA Lɪɴᴋ(s)...</i>"
-    )
+    wait = await send_message(message, f"<i>Cʜᴇᴄᴋɪɴɢ {len(links)} MEGA Lɪɴᴋ(s)...</i>")
 
     session = await get_session()
     timeout = aiohttp.ClientTimeout(total=60)
@@ -208,31 +186,23 @@ async def auto_check_mega(client, message):
                     data = await resp.json()
 
             if "error" in data:
-                LOGGER.warning(
-                    f"MEGA check failed - {link} | {data.get('error')}"
-                )
+                LOGGER.warning(f"MEGA check failed - {link} | {data.get('error')}")
                 return None
 
             LOGGER.info(f"MEGA check successful - {link}")
             return link, parse_mega_json(data, link)
 
         except Exception as e:  # noqa: BLE001
-            LOGGER.error(
-                f"MEGA check error - {link} | {e}",
-                exc_info=True
-            )
+            LOGGER.error(f"MEGA check error - {link} | {e}", exc_info=True)
             return None
 
-    checked = await asyncio.gather(
-        *(check(link) for link in links)
-    )
+    checked = await asyncio.gather(*(check(link) for link in links))
 
     # list of (link, formatted_text) tuples
     results = [item for item in checked if item]
 
     LOGGER.info(
-        f"MEGA check completed - User: {sender_id} | "
-        f"Valid: {len(results)}/{len(links)}"
+        f"MEGA check completed - User: {sender_id} | Valid: {len(results)}/{len(links)}"
     )
 
     await send_log(
@@ -243,10 +213,7 @@ async def auto_check_mega(client, message):
     )
 
     if not results:
-        await edit_message(
-            wait,
-            "<b>Nᴏ Vᴀʟɪᴅ MEGA Iɴғᴏ Fᴏᴜɴᴅ.</b>" + FOOTER
-        )
+        await edit_message(wait, "<b>Nᴏ Vᴀʟɪᴅ MEGA Iɴғᴏ Fᴏᴜɴᴅ.</b>" + FOOTER)
         return
 
     footer = FOOTER
@@ -305,10 +272,7 @@ async def start_cmd(client, message):
             ),
         )
 
-        if (
-            message.from_user
-            and message.chat.type == ChatType.PRIVATE
-        ):
+        if message.from_user and message.chat.type == ChatType.PRIVATE:
             await database.set_pm_users(message.from_user.id)
 
     except Exception as e:  # noqa: BLE001
@@ -318,10 +282,7 @@ async def start_cmd(client, message):
 @new_task
 async def restart(_, message):
     try:
-        msg = await send_message(
-            message,
-            "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>"
-        )
+        msg = await send_message(message, "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>")
 
         # pull latest upstream code before re-exec (blocking git, so run in a thread)
         await asyncio.to_thread(update_repo)
@@ -344,17 +305,10 @@ async def restart(_, message):
 async def ping(_, message):
     start_time = monotonic()
 
-    reply = await send_message(
-        message,
-        "<i>Sᴛᴀʀᴛɪɴɢ Pɪɴɢ...</i>"
-    )
+    reply = await send_message(message, "<i>Sᴛᴀʀᴛɪɴɢ Pɪɴɢ...</i>")
 
     end_time = monotonic()
 
     await edit_message(
-        reply,
-        (
-            "<i>Pᴏɴɢ!</i>\n"
-            f"<code>{int((end_time - start_time) * 1000)} ms</code>"
-        )
+        reply, (f"<i>Pᴏɴɢ!</i>\n<code>{int((end_time - start_time) * 1000)} ms</code>")
     )
