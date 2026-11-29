@@ -168,8 +168,20 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
 | `DATABASE_URL` | **Yes** | MongoDB connection URL used for storing bot data |
 | `LOG_CHANNEL` | No | Optional: Channel ID for logging mega links (format: `-100xxxxxxxxxx`) |
 | `PORT` | No | Port used by the web server (default: `8080`) |
+| `UPSTREAM_REPO` | No | Repo the bot pulls updates from on start/restart (default: this repo). Set it to your fork if you customize the code |
+| `UPSTREAM_BRANCH` | No | Branch to pull from (default: `main`) |
+| `AUTO_UPDATE` | No | `true` (default) / `false`. Set `false` to disable auto update |
 
 </details>
+
+## Auto Update
+
+On every start (`start.sh`) and on `/restart`, `updater.py` fetches `UPSTREAM_REPO`/`UPSTREAM_BRANCH` and runs `git reset --hard FETCH_HEAD`, so new commits are applied automatically.
+
+- Local edits to files tracked upstream are overwritten. Untracked files (like `config.py` if upstream doesn't track it) are kept.
+- Updater settings are read from environment variables only.
+- Set `AUTO_UPDATE=false` to turn it off.
+- Only point `UPSTREAM_REPO` at a repo you trust, since its code runs on your server.
 
 ## Screenshots/Demo
 

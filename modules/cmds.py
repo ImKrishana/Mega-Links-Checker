@@ -12,6 +12,7 @@ from pyrogram.types import LinkPreviewOptions
 from core.config_manager import Config
 from core import LOGGER
 from helpers.db import database
+from updater import update_repo
 from helpers.xtra import (
     ButtonMaker,
     edit_message,
@@ -316,6 +317,9 @@ async def restart(_, message):
             message,
             "<b>Rᴇsᴛᴀʀᴛɪɴɢ...</b>"
         )
+
+        # pull latest upstream code before re-exec (blocking git, so run in a thread)
+        await asyncio.to_thread(update_repo)
 
         with open(".restartmsg", "w") as f:
             f.write(f"{msg.chat.id}\n{msg.id}\n")

@@ -7,9 +7,10 @@ WORKDIR /app
 
 COPY requirements.txt .
 
-# gcc is needed to build tgcrypto/uvloop if no wheel is available
+# git is used by updater.py; gcc is only needed to build tgcrypto/uvloop
+# when no wheel is available (removed again after pip install)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && apt-get install -y --no-install-recommends git gcc libc6-dev \
     && pip install --no-cache-dir -r requirements.txt \
     && apt-get purge -y --auto-remove gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
