@@ -1,3 +1,5 @@
+from time import time
+
 from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 from pymongo.server_api import ServerApi
@@ -13,6 +15,13 @@ class DbManager:
         self.db = None
 
     async def connect(self):
+        if not Config.DATABASE_URL:
+            LOGGER.warning("DATABASE_URL is empty. Running without a database.")
+            self.db = None
+            self._conn = None
+            self._return = True
+            return
+
         try:
             if self._conn is not None:
                 await self._conn.close()
@@ -42,13 +51,18 @@ class DbManager:
         if self._return:
             return
 
-        if not bool(await self.db.pm_users.find_one({"_id": user_id})):
-            await self.db.pm_users.insert_one({"_id": user_id})
+        res = await self.db.pm_users.update_one(
+            {"_id": user_id},
+            {"$setOnInsert": {"added_at": time()}},
+            upsert=True
+        )
+
+        if res.upserted_id is not None:
             LOGGER.info(f"New PM User Added : {user_id}")
 
     async def get_pm_uids(self):
         if self._return:
-            return
+            return []
 
         return [doc["_id"] async for doc in self.db.pm_users.find({})]
 
@@ -63,6 +77,9 @@ class DbManager:
             return
 
         data = user_data.get(user_id, {}).copy()
+
+        if not data:
+            return
 
         await self.db.users.update_one(
             {"_id": user_id},

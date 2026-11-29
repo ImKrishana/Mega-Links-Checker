@@ -3,11 +3,11 @@ from logging import (
     ERROR,
     INFO,
     WARNING,
-    FileHandler,
     StreamHandler,
     basicConfig,
     getLogger,
 )
+from logging.handlers import RotatingFileHandler
 
 from uvloop import install
 from pyrogram import Client
@@ -24,7 +24,15 @@ getLogger("aiohttp").setLevel(WARNING)
 basicConfig(
     format="[%(asctime)s] [%(levelname)s] - %(message)s",
     datefmt="%d-%b-%y %I:%M:%S %p",
-    handlers=[FileHandler("log.txt"), StreamHandler()],
+    handlers=[
+        RotatingFileHandler(
+            "log.txt",
+            maxBytes=5 * 1024 * 1024,
+            backupCount=2,
+            encoding="utf-8",
+        ),
+        StreamHandler(),
+    ],
     level=INFO,
 )
 

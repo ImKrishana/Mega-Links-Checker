@@ -7,6 +7,16 @@ from helpers.filters import CustomFilters
 
 
 async def add_handlers():
+    # group=-1 runs before the default group (0); the handler calls
+    # stop_propagation() so blacklisted users reach nothing else.
+    Zake.add_handler(
+        MessageHandler(
+            black_listed,
+            CustomFilters.blacklisted
+        ),
+        group=-1
+    )
+
     Zake.add_handler(
         MessageHandler(
             start_cmd,
@@ -48,14 +58,6 @@ async def add_handlers():
             remove_blacklist,
             filters.command(["unbl", "unblacklist"])
             & CustomFilters.owner
-        )
-    )
-
-    Zake.add_handler(
-        MessageHandler(
-            black_listed,
-            filters.regex(r"^/")
-            & CustomFilters.blacklisted
         )
     )
 

@@ -1,3 +1,4 @@
+import re
 from asyncio import gather, sleep
 from functools import wraps
 
@@ -29,6 +30,37 @@ from bot import Zake, LOGGER, bot_loop, user_data
 
 
 URL_SCHEMES = ("http://", "https://", "tg://")
+MAX_MESSAGE_LEN = 4096
+
+_TAG_RE = re.compile(r"<(/?)([a-zA-Z0-9-]+)[^<>]*>")
+_background_tasks = set()
+
+
+def truncate_html(text, limit=MAX_MESSAGE_LEN):
+    """Cut HTML text at an entry boundary and close any open tags."""
+    if len(text) <= limit:
+        return text
+
+    cut = text.rfind("\n\n", 0, limit)
+
+    if cut <= 0:
+        cut = limit
+
+    text = text[:cut]
+    text = re.sub(r"<[^<>]*$", "", text)
+    text = re.sub(r"&\w*$", "", text)
+
+    stack = []
+
+    for closing, name in _TAG_RE.findall(text):
+        if closing:
+            if name in stack:
+                while stack and stack.pop() != name:
+                    pass
+        else:
+            stack.append(name)
+
+    return text + "".join(f"</{name}>" for name in reversed(stack))
 
 
 def _btn_style(style=None):
@@ -291,9 +323,13 @@ async def send_message(
         )
 
     except MessageTooLong:
+        if len(text) <= MAX_MESSAGE_LEN:
+            LOGGER.error("Message still too long after truncation")
+            return
+
         return await send_message(
             message,
-            text[:4096],
+            truncate_html(text, MAX_MESSAGE_LEN),
             buttons,
             block,
             photo,
@@ -313,18 +349,9 @@ async def send_message(
 
     except PeerIdInvalid:
         LOGGER.warning(
-            f"PeerIdInvalid {type(message)}"
+            f"PeerIdInvalid {type(message)} - {message}"
         )
-
-        if isinstance(message, (int, str)):
-            return await send_message(
-                int(message),
-                text,
-                buttons,
-                block,
-                photo,
-                **kwargs
-            )
+        return
 
     except ConnectionError:
         return
@@ -367,6 +394,18 @@ async def edit_message(
 
     except (MessageNotModified, MessageEmpty):
         pass
+
+    except MessageTooLong:
+        if not isinstance(text, str) or len(text) <= MAX_MESSAGE_LEN:
+            LOGGER.error("Edited message too long")
+            return
+
+        return await edit_message(
+            message,
+            truncate_html(text, MAX_MESSAGE_LEN),
+            buttons,
+            block
+        )
 
     except ReplyMarkupInvalid as rmi:
         LOGGER.warning(str(rmi))
@@ -491,9 +530,19 @@ def update_user_ldata(id_, key, value):
 def new_task(func):
     @wraps(func)
     async def wrapper(*args, **kwargs):
-        task = bot_loop.create_task(
-            func(*args, **kwargs)
-        )
+        async def runner():
+            try:
+                return await func(*args, **kwargs)
+            except Exception as e:
+                LOGGER.error(
+                    f"Task {func.__name__} failed: {e}",
+                    exc_info=True
+                )
+
+        task = bot_loop.create_task(runner())
+        # keep a strong reference so the task is not garbage collected
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
         return task
 
     return wrapper

@@ -1,1 +1,2 @@
-python3 -B main.py
+#!/bin/sh
+exec python3 -B main.py

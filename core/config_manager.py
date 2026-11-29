@@ -3,6 +3,16 @@ from ast import literal_eval
 from importlib import import_module
 
 
+def _int_if_possible(item):
+    if isinstance(item, str):
+        try:
+            return int(item.strip())
+        except ValueError:
+            return item
+
+    return item
+
+
 class Config:
     API_ID = 0
     API_HASH = ""
@@ -92,23 +102,30 @@ class Config:
                 return current
 
         if isinstance(current, list):
-            if isinstance(value, list):
-                return value
+            items = None
 
-            if isinstance(value, str):
+            if isinstance(value, list):
+                items = value
+
+            elif isinstance(value, str):
                 try:
                     parsed = literal_eval(value)
 
                     if isinstance(parsed, list):
-                        return parsed
+                        items = parsed
                 except (ValueError, SyntaxError):
                     pass
 
-                return [
-                    item.strip()
-                    for item in value.split(",")
-                    if item.strip()
-                ]
+                if items is None:
+                    items = [
+                        item.strip()
+                        for item in value.split(",")
+                        if item.strip()
+                    ]
+
+            if items is not None:
+                # chat IDs like "-100123" must be ints, not usernames
+                return [_int_if_possible(item) for item in items]
 
         if isinstance(current, dict):
             if isinstance(value, dict):

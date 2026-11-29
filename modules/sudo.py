@@ -27,6 +27,22 @@ from helpers.xtra import (
 bc_cache = {}
 
 
+def _is_forwarded(msg):
+    return bool(
+        getattr(msg, "forward_date", None)
+        or getattr(msg, "forward_from", None)
+        or getattr(msg, "forward_from_chat", None)
+        or getattr(msg, "forward_origin", None)
+    )
+
+
+async def _bc_send(rply, uid, forwarded, quietly):
+    if forwarded:
+        return await rply.forward(uid, disable_notification=quietly)
+
+    return await rply.copy(uid, disable_notification=quietly)
+
+
 def get_readable_time(seconds: int):
     periods = [("d", 86400), ("h", 3600), ("m", 60), ("s", 1)]
     result = ""
@@ -334,13 +350,18 @@ async def remove_blacklist(_, message):
     )
 
 
-@new_task
 async def black_listed(_, message):
-    await send_message(
-        message,
-        "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n"
-        "<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
-    )
+    # Registered in group=-1. Not wrapped in new_task: stop_propagation()
+    # must be raised inside the handler itself to block later groups.
+    # Only commands get a reply; everything else is ignored silently.
+    if (message.text or "").startswith("/"):
+        await send_message(
+            message,
+            "<b>Bʟᴀᴄᴋʟɪsᴛᴇᴅ Dᴇᴛᴇᴄᴛᴇᴅ</b>\n"
+            "<i>Rᴇsᴛʀɪᴄᴛᴇᴅ ғʀᴏᴍ Bᴏᴛ</i>"
+        )
+
+    message.stop_propagation()
 
 
 @new_task
@@ -458,16 +479,17 @@ async def delete_broadcast(bc_id, message):
     msgs = bc_cache.get(bc_id, [])
     for uid, msg_id in msgs:
         try:
-            await (await Zake.get_messages(uid, msg_id)).delete()
-            success += 1
-        except FloodWait as e:
-            await sleep(e.value)
-            await (await Zake.get_messages(uid, msg_id)).delete()
+            try:
+                await Zake.delete_messages(uid, msg_id)
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                await Zake.delete_messages(uid, msg_id)
             success += 1
         except Exception as e:
-            print(f"Error deleting message for user {uid}: {e}")
+            LOGGER.warning(f"Error deleting message for user {uid}: {e}")
             failed += 1
         total += 1
+        await sleep(0.05)
     return await edit_message(
         temp_wait,
         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Dᴇʟᴇᴛᴇᴅ Sᴛᴀᴛs :</i></b>
@@ -490,32 +512,34 @@ async def edit_broadcast(bc_id, message, rply):
     )
     total, success, failed = 0, 0, 0
     for uid, msg_id in bc_cache[bc_id]:
-        msg = await Zake.get_messages(uid, msg_id)
-        if hasattr(msg, "forward_from"):
-            return await edit_message(
-                temp_wait,
-                "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
-            )
         try:
-            await msg.edit(
-                text=rply.text,
-                entities=rply.entities,
-                reply_markup=rply.reply_markup,
-            )
-            await sleep(0.3)
-            success += 1
-        except FloodWait as e:
-            await sleep(e.value)
-            await msg.edit(
-                text=rply.text,
-                entities=rply.entities,
-                reply_markup=rply.reply_markup,
-            )
+            msg = await Zake.get_messages(uid, msg_id)
+
+            if _is_forwarded(msg):
+                return await edit_message(
+                    temp_wait,
+                    "<i>Fᴏʀᴡᴀʀᴅᴇᴅ Mᴇssᴀɢᴇs Cᴀɴ'ᴛ Bᴇ Eᴅɪᴛᴇᴅ, Oɴʟʏ Cᴀɴ Bᴇ Dᴇʟᴇᴛᴇᴅ!</i>",
+                )
+
+            try:
+                await msg.edit(
+                    text=rply.text,
+                    entities=rply.entities,
+                    reply_markup=rply.reply_markup,
+                )
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                await msg.edit(
+                    text=rply.text,
+                    entities=rply.entities,
+                    reply_markup=rply.reply_markup,
+                )
             success += 1
         except Exception as e:
-            print(f"Error editing message for user {uid}: {e}")
+            LOGGER.warning(f"Error editing message for user {uid}: {e}")
             failed += 1
         total += 1
+        await sleep(0.3)
     return await edit_message(
         temp_wait,
         f"""<b><i>Bʀᴏᴀᴅᴄᴀsᴛ Eᴅɪᴛᴇᴅ Sᴛᴀᴛs :</i></b>
@@ -594,22 +618,14 @@ async def broadcast(_, message):
     bc_hash, bc_msgs = token_hex(5), []
     pls_wait = await send_message(message, status.format(t=0, s=0, b=0, d=0, u=0))
     t, s, b, d, u = 0, 0, 0, 0, 0
-    for uid in await database.get_pm_uids():
+    for uid in await database.get_pm_uids() or []:
         bc_msg = None
         try:
-            bc_msg = (
-                await rply.forward(uid, disable_notification=quietly)
-                if forwarded
-                else await rply.copy(uid, disable_notification=quietly)
-            )
-            s += 1
-        except FloodWait as e:
-            await sleep(e.value * 1.1)
-            bc_msg = (
-                await rply.forward(uid, disable_notification=quietly)
-                if forwarded
-                else await rply.copy(uid, disable_notification=quietly)
-            )
+            try:
+                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
+            except FloodWait as e:
+                await sleep(e.value * 1.1)
+                bc_msg = await _bc_send(rply, uid, forwarded, quietly)
             s += 1
         except UserIsBlocked:
             await database.rm_pm_user(uid)
@@ -618,11 +634,12 @@ async def broadcast(_, message):
             await database.rm_pm_user(uid)
             d += 1
         except Exception as e:
-            print(f"Error broadcasting message to user {uid}: {e}")
+            LOGGER.warning(f"Error broadcasting message to user {uid}: {e}")
             u += 1
         if bc_msg:
             bc_msgs.append((uid, bc_msg.id))
         t += 1
+        await sleep(0.05)
         if (time() - updater) > 10:
             await edit_message(pls_wait, status.format(t=t, s=s, b=b, d=d, u=u))
             updater = time()

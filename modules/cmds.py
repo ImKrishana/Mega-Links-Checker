@@ -6,18 +6,19 @@ import sys
 from time import monotonic
 import aiohttp
 
-from pyrogram.enums import ButtonStyle
-from pyrogram.types import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    WebAppInfo,
-    LinkPreviewOptions,
-)
+from pyrogram.enums import ButtonStyle, ChatType
+from pyrogram.types import LinkPreviewOptions
 
 from core.config_manager import Config
 from bot import LOGGER
 from helpers.db import database
-from helpers.xtra import ButtonMaker, edit_message, send_message, new_task
+from helpers.xtra import (
+    ButtonMaker,
+    edit_message,
+    new_task,
+    send_message,
+    truncate_html,
+)
 
 WELCOME = (
     "<b>Hᴇʟʟᴏ!</b>\n\n"
@@ -48,6 +49,11 @@ LINK_REGEX = (
 
 API_URL = "https://mega-checker-api-9qj8.onrender.com/api"
 
+MAX_LINKS = 10
+MAX_CONCURRENT_CHECKS = 5
+CHUNK_LIMIT = 3800
+MAX_NAME_LEN = 200
+
 SESSION = None
 
 
@@ -55,9 +61,34 @@ def get_sender(message):
     return message.from_user or message.sender_chat
 
 
+def chunk_results(results, footer="", limit=CHUNK_LIMIT):
+    """Group entries into messages, always cutting at an entry boundary."""
+    sep = "\n\n"
+    room = limit - len(footer)
+    chunks, current = [], ""
+
+    for entry in results:
+        entry = truncate_html(entry, room)
+        candidate = f"{current}{sep}{entry}" if current else entry
+
+        if current and len(candidate) > room:
+            chunks.append(current)
+            current = entry
+        else:
+            current = candidate
+
+    if current:
+        chunks.append(current)
+
+    if chunks:
+        chunks[-1] += footer
+
+    return chunks
+
+
 def parse_mega_json(data, link):
     return CHECK_FORMAT.format(
-        name=html.escape(str(data.get("name", "-"))),
+        name=html.escape(str(data.get("name", "-"))[:MAX_NAME_LEN]),
         type_=html.escape(str(data.get("type", "-"))),
         files=data.get("files", "-"),
         folders=data.get("folders", "-"),
@@ -111,12 +142,11 @@ async def send_log(client, sender, links, results):
             f"<b>Lɪɴᴋs:</b> <code>{len(links)}</code>\n"
             f"<b>Vᴀʟɪᴅ:</b> <code>{len(results)}</code>\n\n"
             + "\n\n".join(results)
-            + FOOTER
         )
 
         await client.send_message(
             Config.LOG_CHANNEL[0],
-            text,
+            truncate_html(text, 4096 - len(FOOTER)) + FOOTER,
             disable_web_page_preview=True,
         )
 
@@ -132,12 +162,15 @@ async def send_log(client, sender, links, results):
 async def auto_check_mega(client, message):
     text = message.text or message.caption or ""
 
-    links = list(dict.fromkeys(
+    all_links = list(dict.fromkeys(
         re.findall(LINK_REGEX, text)
     ))
 
-    if not links:
+    if not all_links:
         return
+
+    links = all_links[:MAX_LINKS]
+    skipped = len(all_links) - len(links)
 
     sender = get_sender(message)
     sender_id = sender.id if sender else 0
@@ -154,17 +187,19 @@ async def auto_check_mega(client, message):
 
     session = await get_session()
     timeout = aiohttp.ClientTimeout(total=60)
+    sem = asyncio.Semaphore(MAX_CONCURRENT_CHECKS)
 
     async def check(link):
         try:
-            LOGGER.info(f"Checking MEGA link - {link}")
+            async with sem:
+                LOGGER.info(f"Checking MEGA link - {link}")
 
-            async with session.post(
-                API_URL,
-                json={"url": link},
-                timeout=timeout,
-            ) as resp:
-                data = await resp.json()
+                async with session.post(
+                    API_URL,
+                    json={"url": link},
+                    timeout=timeout,
+                ) as resp:
+                    data = await resp.json()
 
             if "error" in data:
                 LOGGER.warning(
@@ -173,7 +208,7 @@ async def auto_check_mega(client, message):
                 return None
 
             LOGGER.info(f"MEGA check successful - {link}")
-            return parse_mega_json(data, link)
+            return link, parse_mega_json(data, link)
 
         except Exception as e:
             LOGGER.error(
@@ -182,15 +217,12 @@ async def auto_check_mega(client, message):
             )
             return None
 
-    results = await asyncio.gather(
+    checked = await asyncio.gather(
         *(check(link) for link in links)
     )
 
-    results = [
-        result
-        for result in results
-        if result
-    ]
+    # list of (link, formatted_text) tuples
+    results = [item for item in checked if item]
 
     LOGGER.info(
         f"MEGA check completed - User: {sender_id} | "
@@ -201,7 +233,7 @@ async def auto_check_mega(client, message):
         client,
         sender,
         links,
-        results,
+        [text for _, text in results],
     )
 
     if not results:
@@ -211,28 +243,38 @@ async def auto_check_mega(client, message):
         )
         return
 
+    footer = FOOTER
+
+    if skipped:
+        footer = (
+            f"\n\n<i>Oɴʟʏ ᴛʜᴇ ғɪʀsᴛ {MAX_LINKS} ʟɪɴᴋs ᴡᴇʀᴇ ᴄʜᴇᴄᴋᴇᴅ. "
+            f"{skipped} sᴋɪᴘᴘᴇᴅ.</i>"
+        ) + FOOTER
+
+    chunks = chunk_results(
+        [text for _, text in results],
+        footer,
+    )
+
     buttons = None
 
     if len(results) == 1:
-        match = re.search(
-            LINK_REGEX,
-            results[0]
+        maker = ButtonMaker()
+        maker.url_button(
+            "Oᴘᴇɴ Iɴ MEGA",
+            results[0][0],
+            style=ButtonStyle.PRIMARY,
         )
-
-        if match:
-            maker = ButtonMaker()
-            maker.url_button(
-                "Oᴘᴇɴ Iɴ MEGA",
-                match.group(0),
-                style=ButtonStyle.PRIMARY,
-            )
-            buttons = maker.build_menu(1)
+        buttons = maker.build_menu(1)
 
     await edit_message(
         wait,
-        "\n\n".join(results) + FOOTER,
-        buttons,
+        chunks[0],
+        buttons if len(chunks) == 1 else None,
     )
+
+    for extra in chunks[1:]:
+        await send_message(message, extra)
 
 
 @new_task
@@ -257,7 +299,10 @@ async def start_cmd(client, message):
             ),
         )
 
-        if message.from_user:
+        if (
+            message.from_user
+            and message.chat.type == ChatType.PRIVATE
+        ):
             await database.set_pm_users(message.from_user.id)
 
     except Exception as e:

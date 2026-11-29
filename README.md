@@ -117,7 +117,7 @@ A Telegram bot to check MEGA.nz links displays file/folder names, sizes, lists f
    API_HASH = "your_telegram_api_hash"
    DATABASE_URL = "your_mongodb_url"
    OWNER_ID = 123456789
-   LOG_CHANNEL [-100xxxxxxxx]
+   LOG_CHANNEL = [-100xxxxxxxx]
    ```
 
 4. **Commit Changes**
